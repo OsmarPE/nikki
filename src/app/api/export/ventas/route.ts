@@ -447,7 +447,10 @@ export async function GET(req: NextRequest) {
         a.folio,
         aFechaHora(a.fecha_venta),
         a.cliente_nombre ?? '—',
-        METODOS[a.metodo_pago] ?? a.metodo_pago,
+        // Devolución al cancelar una nota: monto negativo, resta del total cobrado.
+        a.tipo === 'devolucion'
+          ? `Devolución (${METODOS[a.metodo_pago] ?? a.metodo_pago})`
+          : (METODOS[a.metodo_pago] ?? a.metodo_pago),
         a.usuario_nombre,
         a.monto,
       ]),

@@ -4,9 +4,10 @@
 import { parseMySQL } from '@/lib/utils';
 import type { Venta } from '@/types';
 
-export type EstadoPago = 'pagada' | 'parcial' | 'pendiente';
+export type EstadoPago = 'pagada' | 'parcial' | 'pendiente' | 'cancelada';
 
 export function estadoPago(v: Venta): EstadoPago {
+  if (v.estado === 'cancelada') return 'cancelada';
   if (v.tipo_venta !== 'credito') return 'pagada';
   const saldo = Number(v.saldo_pendiente ?? 0);
   if (saldo <= 0) return 'pagada';

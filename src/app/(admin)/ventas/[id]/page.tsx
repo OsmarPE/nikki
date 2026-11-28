@@ -33,6 +33,7 @@ export default async function VentaDetallePage({ params }: Props) {
     <VentaDetalleView
       venta={venta}
       puedeAbonar={tienePermiso(session, 'ventas', 'crear')}
+      puedeEditar={tienePermiso(session, 'ventas', 'editar')}
       cajaAbierta={sesionCaja !== null}
     />
   );

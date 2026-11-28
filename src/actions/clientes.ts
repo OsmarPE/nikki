@@ -90,7 +90,7 @@ export async function getClientesParaExport(): Promise<ClienteExportRow[]> {
       SELECT cliente_id, COUNT(*) AS total_ventas, SUM(total) AS monto_total,
              MIN(DATE(creado_at)) AS primera_compra, MAX(DATE(creado_at)) AS ultima_compra,
              GROUP_CONCAT(DISTINCT metodo_pago ORDER BY metodo_pago SEPARATOR ', ') AS metodos_usados
-      FROM ventas WHERE cliente_id IS NOT NULL GROUP BY cliente_id
+      FROM ventas WHERE cliente_id IS NOT NULL AND estado = 'activa' GROUP BY cliente_id
     ) v ON v.cliente_id = c.id
     ORDER BY monto_total DESC, c.nombre ASC
   `);

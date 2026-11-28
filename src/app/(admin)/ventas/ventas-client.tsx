@@ -37,12 +37,14 @@ const ESTADO_LABELS: Record<EstadoPago, string> = {
   pagada: 'Pagada',
   parcial: 'Parcial',
   pendiente: 'Pendiente',
+  cancelada: 'Cancelada',
 };
 
 const ESTADO_CLASSES: Record<EstadoPago, string> = {
   pagada:    'bg-green-50 text-green-700 border-green-200',
   parcial:   'bg-amber-50 text-amber-700 border-amber-200',
   pendiente: 'bg-red-50 text-red-700 border-red-200',
+  cancelada: 'bg-zinc-100 text-zinc-500 border-zinc-200',
 };
 
 function buildColumns(router: ReturnType<typeof useRouter>): ColumnDef<Venta>[] {
@@ -95,7 +97,8 @@ function buildColumns(router: ReturnType<typeof useRouter>): ColumnDef<Venta>[] 
       const estado = estadoPago(row.original);
       return (
         <Badge variant="outline" className={cn('font-normal', ESTADO_CLASSES[estado])}>
-          {ESTADO_LABELS[estado]}
+          {/* Cancelada para cambiarle productos: hay una nota nueva que la reemplaza. */}
+          {estado === 'cancelada' && row.original.sustituida_por ? 'Cambiada' : ESTADO_LABELS[estado]}
         </Badge>
       );
     },
@@ -105,7 +108,10 @@ function buildColumns(router: ReturnType<typeof useRouter>): ColumnDef<Venta>[] 
     id: 'total',
     accessorFn: montoFila,
     header: 'Total de venta',
-    cell: ({ row }) => (
+    cell: ({ row }) => row.original.estado === 'cancelada' ? (
+      // Nota cancelada: no cuenta como venta; se ve su total tachado.
+      <span className="tabular-nums text-muted-foreground line-through">{formatCurrency(Number(row.original.total))}</span>
+    ) : (
       <span className="font-semibold tabular-nums">{formatCurrency(montoFila(row.original))}</span>
     ),
   },
@@ -157,12 +163,17 @@ function buildAbonoColumns(router: ReturnType<typeof useRouter>): ColumnDef<Abon
       accessorKey: 'folio',
       header: 'Folio',
       cell: ({ row }) => (
-        <button
-          onClick={() => router.push(`/ventas/${row.original.venta_id}`)}
-          className="font-mono text-xs font-semibold hover:text-primary hover:underline underline-offset-2 transition-colors"
-        >
-          {row.original.folio}
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            onClick={() => router.push(`/ventas/${row.original.venta_id}`)}
+            className="font-mono text-xs font-semibold hover:text-primary hover:underline underline-offset-2 transition-colors"
+          >
+            {row.original.folio}
+          </button>
+          {row.original.venta_cancelada && (
+            <Badge variant="outline" className={cn('font-normal', ESTADO_CLASSES.cancelada)}>Nota cancelada</Badge>
+          )}
+        </div>
       ),
     },
     {
@@ -190,7 +201,12 @@ function buildAbonoColumns(router: ReturnType<typeof useRouter>): ColumnDef<Abon
       header: 'Monto',
       cell: ({ row }) => (
         <div className="flex items-center gap-2">
-          <span className="font-semibold tabular-nums">{formatCurrency(row.original.monto)}</span>
+          <span className={cn('font-semibold tabular-nums', row.original.tipo === 'devolucion' && 'text-red-600')}>
+            {formatCurrency(row.original.monto)}
+          </span>
+          {row.original.tipo === 'devolucion' && (
+            <Badge variant="outline" className={cn('font-normal', ESTADO_CLASSES.pendiente)}>Devolución</Badge>
+          )}
           {row.original.liquidacion && (
             <Badge variant="outline" className={cn('font-normal', ESTADO_CLASSES.pagada)}>Liquidación</Badge>
           )}
@@ -260,7 +276,9 @@ function TablaDia({ movimientos, onVerVenta }: { movimientos: MovimientoDia[]; o
                 {m.cliente ?? <span className="text-muted-foreground italic text-xs">Público general</span>}
               </TableCell>
               <TableCell className="text-sm text-muted-foreground">{m.metodo ? METODO_LABELS[m.metodo] : '—'}</TableCell>
-              <TableCell className="text-right font-medium tabular-nums">{formatCurrency(m.importe)}</TableCell>
+              <TableCell className={cn('text-right font-medium tabular-nums', m.importe < 0 && 'text-red-600')}>
+                {formatCurrency(m.importe)}
+              </TableCell>
             </TableRow>
           ))}
         </TableBody>
@@ -363,7 +381,7 @@ export default function VentasClient({ ventas, abonos }: { ventas: Venta[]; abon
     const ventasDia = ventas.filter(v => toLocalDateKey(v.creado_at) === fecha);
     const abonosDia = abonos.filter(a => toLocalDateKey(a.creado_at) === fecha);
     const apartadosDelDia = new Set(ventasDia.filter(v => v.tipo_venta === 'credito').map(v => v.id));
-    const conAnticipo = new Set(abonosDia.map(a => a.venta_id));
+    const conAnticipo = new Set(abonosDia.filter(a => a.tipo !== 'devolucion').map(a => a.venta_id));
     const filas: MovimientoDia[] = [];
 
     for (const v of ventasDia) {
@@ -372,9 +390,11 @@ export default function VentasClient({ ventas, abonos }: { ventas: Venta[]; abon
         filas.push({ key: `v${v.id}`, hora: v.creado_at, concepto: 'Venta', ventaId: v.id, folio: v.folio,
           cliente: v.cliente_nombre ?? null, metodo: v.metodo_pago ?? null, importe: Number(v.total) });
       } else if (!conAnticipo.has(v.id)) {
-        // Apartado sin anticipo: se muestra para que se vea, pero no suma.
+        // Apartado sin anticipo ese día: se muestra para que se vea, pero no suma.
         if (!coincide(v.folio, v.cliente_nombre ?? null, v.usuario_nombre ?? null, null)) continue;
-        filas.push({ key: `v${v.id}`, hora: v.creado_at, concepto: 'Apartado (sin anticipo)', ventaId: v.id,
+        const concepto = v.estado === 'cancelada' ? 'Apartado (cancelado)'
+          : v.sustituye_a ? 'Cambio de productos' : 'Apartado (sin anticipo)';
+        filas.push({ key: `v${v.id}`, hora: v.creado_at, concepto, ventaId: v.id,
           folio: v.folio, cliente: v.cliente_nombre ?? null, metodo: null, importe: 0 });
       }
     }
@@ -383,12 +403,15 @@ export default function VentasClient({ ventas, abonos }: { ventas: Venta[]; abon
     const vistos = new Set<number>();
     const abonosOrdenados = [...abonosDia].sort((x, y) => parseMySQL(x.creado_at).getTime() - parseMySQL(y.creado_at).getTime());
     for (const a of abonosOrdenados) {
-      const esAnticipo = apartadosDelDia.has(a.venta_id) && !vistos.has(a.venta_id);
-      vistos.add(a.venta_id);
+      const devolucion = a.tipo === 'devolucion';
+      const esAnticipo = !devolucion && apartadosDelDia.has(a.venta_id) && !vistos.has(a.venta_id);
+      if (!devolucion) vistos.add(a.venta_id);
       if (!coincide(a.folio, a.cliente_nombre, a.usuario_nombre, a.metodo_pago)) continue;
-      const concepto = esAnticipo
-        ? (a.liquidacion ? 'Apartado (liquidado)' : 'Apartado (anticipo)')
-        : (a.liquidacion ? 'Liquidación' : 'Abono');
+      // Devolución al cancelar: importe negativo, resta del total del día (como en el corte).
+      const concepto = devolucion ? 'Devolución a la clienta'
+        : esAnticipo
+          ? (a.liquidacion ? 'Apartado (liquidado)' : 'Apartado (anticipo)')
+          : (a.liquidacion ? 'Liquidación' : 'Abono');
       filas.push({ key: `a${a.id}`, hora: a.creado_at, concepto, ventaId: a.venta_id, folio: a.folio,
         cliente: a.cliente_nombre, metodo: a.metodo_pago, importe: a.monto });
     }

@@ -94,7 +94,10 @@ export async function GET(
 
   // ── Header ──────────────────────────────────────────────────────────────────
   // "Comprobante de venta" grande
-  t('Comprobante de venta', MARGIN, y, { size: 22, font: fontBold });
+  const cancelada = venta.estado === 'cancelada';
+  t(cancelada ? 'Nota cancelada' : 'Comprobante de venta', MARGIN, y, {
+    size: 22, font: fontBold, ...(cancelada ? { color: rgb(0.7, 0.1, 0.1) } : {}),
+  });
 
   // Logo / nombre negocio
   const logoHeight = 50;
@@ -241,7 +244,8 @@ export async function GET(
     } else {
       abonos.forEach(a => {
         t(fmtDate(a.creado_at), MARGIN, y, { size: 9, color: C.gray });
-        t(METODO[a.metodo_pago] ?? a.metodo_pago, MARGIN + 90, y, { size: 9, color: C.gray });
+        const metodo = METODO[a.metodo_pago] ?? a.metodo_pago;
+        t(a.tipo === 'devolucion' ? `Devolución a la clienta (${metodo})` : metodo, MARGIN + 90, y, { size: 9, color: C.gray });
         t(fmt(Number(a.monto)), RIGHT, y, { size: 9, align: 'right' });
         y -= 16;
       });
@@ -261,9 +265,11 @@ export async function GET(
   t('¡Gracias por tu compra!', MARGIN, y, { size: 9, color: C.gray });
 
   // Badge final: método (contado) o estado de la venta a crédito
-  const badgeLabel = venta.tipo_venta === 'credito'
-    ? (Number(venta.saldo_pendiente ?? 0) > 0 ? 'Venta a crédito — saldo pendiente' : 'Venta a crédito — liquidada')
-    : `Pagado con ${metodoLabel}`;
+  const badgeLabel = cancelada
+    ? (venta.sustituida_por_folio ? `Cancelada — reemplazada por ${venta.sustituida_por_folio}` : 'Nota cancelada')
+    : venta.tipo_venta === 'credito'
+      ? (Number(venta.saldo_pendiente ?? 0) > 0 ? 'Venta a crédito — saldo pendiente' : 'Venta a crédito — liquidada')
+      : `Pagado con ${metodoLabel}`;
   const badgeW     = fontReg.widthOfTextAtSize(badgeLabel, 8) + 16;
   page.drawRectangle({
     x: RIGHT - badgeW, y: y - 4,

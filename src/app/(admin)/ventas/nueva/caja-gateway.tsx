@@ -360,13 +360,16 @@ function CajaAbierta({ sesion, onContinuar }: { sesion: SesionCajaDetalle; onCon
 
 
 // ─── Gateway ──────────────────────────────────────────────────────────────────
-export default function CajaGateway({ sesionInicial }: { sesionInicial: SesionCajaDetalle | null }) {
+export default function CajaGateway({ sesionInicial, destino = '/ventas/nueva/wizard' }: {
+  sesionInicial: SesionCajaDetalle | null;
+  destino?: string;
+}) {
   const router = useRouter();
   const [sesion] = useState(sesionInicial);
   const [listo, setListo] = useState(false);
 
   if (listo) {
-    router.push('/ventas/nueva/wizard');
+    router.push(destino);
     return null;
   }
 

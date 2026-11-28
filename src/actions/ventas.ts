@@ -6,8 +6,8 @@ import { getSession } from '@/lib/auth';
 import { calcularCarrito } from '@/lib/promocion';
 import { todayLocal, monthStartLocal } from '@/lib/utils';
 import { tienePermiso } from '@/lib/permisos';
-import type { RowDataPacket, ResultSetHeader } from 'mysql2';
-import type { Venta, Producto, Abono } from '@/types';
+import type { RowDataPacket, ResultSetHeader, PoolConnection } from 'mysql2/promise';
+import type { Venta, Producto, Abono, Cliente } from '@/types';
 import { validarOpciones, type ExportVentasOpciones } from '@/lib/export-ventas';
 import { randomBytes } from 'crypto';
 
@@ -21,6 +21,36 @@ function generarFolio(): string {
   return `VTA-${date}-${rand}`;
 }
 
+const centavos = (n: number) => Math.round(Number(n) * 100);
+const pesos = (n: number) => `$${Number(n).toFixed(2)}`;
+
+/**
+ * Regresa al inventario las piezas de una nota (cancelada o sustituida): suma el stock y deja un
+ * movimiento de entrada 'devolucion' con el folio de la nota, igual que una devolución manual.
+ * Corre dentro de la transacción de quien la llama, con la fila de la venta ya bloqueada.
+ */
+async function devolverPiezasDeNota(
+  conn: PoolConnection, venta: { id: number; folio: string }, usuarioId: string | number, nota: string,
+): Promise<number> {
+  const [detalles] = await conn.query<RowDataPacket[]>(
+    `SELECT producto_id, SUM(cantidad) AS cantidad FROM detalles_ventas WHERE venta_id = ? GROUP BY producto_id`,
+    [venta.id]
+  );
+  let piezas = 0;
+  for (const d of detalles) {
+    const cantidad = Number(d.cantidad);
+    if (cantidad <= 0) continue;
+    await conn.query(`UPDATE productos SET stock = stock + ? WHERE id = ?`, [cantidad, d.producto_id]);
+    await conn.query(
+      `INSERT INTO movimientos_inventario (producto_id, tipo, motivo, cantidad, usuario_id, referencia, notas)
+       VALUES (?, 'entrada', 'devolucion', ?, ?, ?, ?)`,
+      [d.producto_id, cantidad, usuarioId, venta.folio, nota]
+    );
+    piezas += cantidad;
+  }
+  return piezas;
+}
+
 export async function procesarVenta(input: {
   lineas: { producto: Producto; cantidad: number }[];
   metodo_pago?: 'efectivo' | 'transferencia' | 'tarjeta';
@@ -30,11 +60,24 @@ export async function procesarVenta(input: {
   productosConDescuento?: number[];
   descuentoGlobalPorcentaje?: number | null;
   abonoInicial?: { monto: number; metodo_pago: 'efectivo' | 'transferencia' | 'tarjeta' } | null;
+  /**
+   * Cambiar productos de un apartado: id de la nota que esta reemplaza. En la misma transacción
+   * la nota vieja se cancela, sus piezas regresan al inventario y sus abonos pasan a la nueva
+   * (con su fecha, método y caja originales: ese dinero ya se cobró y ya está en su corte).
+   */
+  sustituyeA?: number | null;
 }) {
   const session = await getSession();
   if (!session) return { error: 'Sin sesión.' };
 
   const tipoVenta = input.tipo_venta ?? 'contado';
+  const sustituyeA = input.sustituyeA ?? null;
+  if (sustituyeA != null) {
+    if (!tienePermiso(session, 'ventas', 'editar')) {
+      return { error: 'No tienes permiso para cambiar notas (Ventas › Editar).' };
+    }
+    if (tipoVenta !== 'credito') return { error: 'Solo se pueden cambiar apartados (ventas a crédito).' };
+  }
   if (tipoVenta === 'credito' && !input.cliente_id) {
     return { error: 'Una venta a crédito requiere seleccionar un cliente.' };
   }
@@ -71,6 +114,37 @@ export async function procesarVenta(input: {
       return { error: 'Sesión de caja inválida.' };
     }
 
+    const folio = generarFolio();
+
+    // Cambiar productos: primero se cancela la nota vieja y sus piezas regresan al inventario,
+    // así la nota nueva puede volver a llevar las mismas (o algunas de ellas).
+    let notaVieja: { id: number; folio: string } | null = null;
+    if (sustituyeA != null) {
+      const [vRows] = await conn.query<RowDataPacket[]>(
+        `SELECT id, folio, tipo_venta, estado FROM ventas WHERE id = ? FOR UPDATE`,
+        [sustituyeA]
+      );
+      const vieja = vRows[0];
+      if (!vieja || vieja.tipo_venta !== 'credito' || vieja.estado !== 'activa') {
+        await conn.rollback();
+        return { error: 'La nota a cambiar no existe, no es un apartado o ya fue cancelada.' };
+      }
+      const [abRows] = await conn.query<RowDataPacket[]>(
+        `SELECT COALESCE(SUM(monto), 0) AS abonado FROM abonos WHERE venta_id = ?`,
+        [sustituyeA]
+      );
+      const abonado = Number(abRows[0]?.abonado ?? 0);
+      if (centavos(abonado) + centavos(input.abonoInicial?.monto ?? 0) > centavos(total)) {
+        await conn.rollback();
+        return {
+          error: `El total de la nota nueva (${pesos(total)}) es menor a lo que la clienta ya abonó `
+            + `(${pesos(abonado)}${input.abonoInicial?.monto ? ` + ${pesos(input.abonoInicial.monto)} de hoy` : ''}).`,
+        };
+      }
+      notaVieja = { id: Number(vieja.id), folio: String(vieja.folio) };
+      await devolverPiezasDeNota(conn, notaVieja, session.sub, `Cambio de productos: nota nueva ${folio}`);
+    }
+
     // Validar stock con FOR UPDATE sobre la fila del producto para evitar race conditions
     for (const item of items) {
       const [sRows] = await conn.query<RowDataPacket[]>(
@@ -84,19 +158,31 @@ export async function procesarVenta(input: {
       }
     }
 
-    const folio = generarFolio();
     const metodoPago = tipoVenta === 'credito' ? null : (input.metodo_pago ?? null);
 
     // Insertar venta
     const [ventaResult] = await conn.query<ResultSetHeader>(
-      `INSERT INTO ventas (folio, cliente_id, usuario_id, sesion_caja_id, tipo_venta, total, descuento_porcentaje, descuento_monto, metodo_pago)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO ventas (folio, cliente_id, usuario_id, sesion_caja_id, tipo_venta, total, descuento_porcentaje, descuento_monto, metodo_pago, sustituye_a)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         folio, input.cliente_id ?? null, session.sub, input.sesion_caja_id, tipoVenta,
-        total, descuento_global_porcentaje, descuento_global_monto, metodoPago,
+        total, descuento_global_porcentaje, descuento_global_monto, metodoPago, notaVieja?.id ?? null,
       ]
     );
     const ventaId = ventaResult.insertId;
+
+    if (notaVieja) {
+      // Los abonos pasan tal cual a la nota nueva; el trigger de `abonos` recalcula
+      // `ultimo_abono` de las dos notas.
+      await conn.query(`UPDATE abonos SET venta_id = ? WHERE venta_id = ?`, [ventaId, notaVieja.id]);
+      await conn.query(
+        `UPDATE ventas
+         SET estado = 'cancelada', cancelada_at = NOW(), cancelada_por = ?,
+             motivo_cancelacion = 'Cambio de productos', sustituida_por = ?
+         WHERE id = ?`,
+        [session.sub, ventaId, notaVieja.id]
+      );
+    }
 
     // Insertar detalles y movimientos de inventario
     for (const item of items) {
@@ -147,7 +233,13 @@ export async function procesarVenta(input: {
     await conn.commit();
     revalidatePath('/ventas');
     revalidatePath('/dashboard');
-    return { success: true, ventaId, folio };
+    if (notaVieja) {
+      revalidatePath(`/ventas/${notaVieja.id}`);
+      revalidatePath('/cuentas-por-cobrar');
+      revalidatePath('/productos');
+      revalidatePath('/inventario');
+    }
+    return { success: true, ventaId, folio, folioSustituido: notaVieja?.folio ?? null };
   } catch (e) {
     await conn.rollback();
     console.error(e);
@@ -184,13 +276,17 @@ export async function registrarAbono(input: {
     // Bloquea la fila de la venta para serializar abonos concurrentes sobre
     // la misma venta (evita que dos abonos simultáneos rebasen el saldo).
     const [ventaRows] = await conn.query<RowDataPacket[]>(
-      `SELECT id, tipo_venta, total FROM ventas WHERE id = ? FOR UPDATE`,
+      `SELECT id, tipo_venta, estado, total FROM ventas WHERE id = ? FOR UPDATE`,
       [input.venta_id]
     );
     const venta = ventaRows[0];
     if (!venta || venta.tipo_venta !== 'credito') {
       await conn.rollback();
       return { error: 'La venta no existe o no es a crédito.' };
+    }
+    if (venta.estado === 'cancelada') {
+      await conn.rollback();
+      return { error: 'Esta nota está cancelada; ya no recibe abonos.' };
     }
 
     const [abonadoRows] = await conn.query<RowDataPacket[]>(
@@ -230,6 +326,186 @@ export async function registrarAbono(input: {
   } finally {
     conn.release();
   }
+}
+
+// ─── Cancelar nota (por ahora solo apartados) ─────────────────────────────────
+// Apartado vencido o nota que salió mal: la nota queda en el historial como
+// cancelada y sus piezas regresan al inventario. Lo abonado se queda en la tienda,
+// salvo que quien cancela marque `devolucion`: entonces se registra como una fila
+// de `abonos` con tipo 'devolucion' y monto negativo en SU caja abierta, así el
+// corte y los ingresos (que suman abonos.monto) la restan solos. Una nota ya
+// liquidada no se cancela (la clienta ya se llevó sus piezas); si salió mal, se cambia.
+const METODOS_PAGO = ['efectivo', 'transferencia', 'tarjeta'] as const;
+
+export async function cancelarVenta(
+  ventaId: number,
+  motivo: string,
+  devolucion?: { monto: number; metodo_pago: 'efectivo' | 'transferencia' | 'tarjeta'; sesion_caja_id: number } | null,
+) {
+  const session = await getSession();
+  if (!session) return { error: 'Sin sesión.' };
+  if (!tienePermiso(session, 'ventas', 'editar')) {
+    return { error: 'No tienes permiso para cancelar notas (Ventas › Editar).' };
+  }
+  const motivoLimpio = String(motivo ?? '').trim().slice(0, 255);
+  if (motivoLimpio.length < 3) return { error: 'Escribe el motivo de la cancelación.' };
+  if (devolucion) {
+    if (!Number.isFinite(devolucion.monto) || centavos(devolucion.monto) <= 0) {
+      return { error: 'El monto a devolver debe ser mayor a 0.' };
+    }
+    if (!METODOS_PAGO.includes(devolucion.metodo_pago)) return { error: 'Método de devolución inválido.' };
+  }
+
+  const conn = await pool.getConnection();
+  try {
+    await conn.beginTransaction();
+
+    const [ventaRows] = await conn.query<RowDataPacket[]>(
+      `SELECT id, folio, tipo_venta, estado, total FROM ventas WHERE id = ? FOR UPDATE`,
+      [ventaId]
+    );
+    const venta = ventaRows[0];
+    if (!venta) { await conn.rollback(); return { error: 'La nota no existe.' }; }
+    if (venta.tipo_venta !== 'credito') {
+      await conn.rollback();
+      return { error: 'Por ahora solo se pueden cancelar apartados (ventas a crédito).' };
+    }
+    if (venta.estado === 'cancelada') { await conn.rollback(); return { error: 'Esta nota ya está cancelada.' }; }
+
+    const [abRows] = await conn.query<RowDataPacket[]>(
+      `SELECT COALESCE(SUM(monto), 0) AS abonado FROM abonos WHERE venta_id = ?`,
+      [ventaId]
+    );
+    const abonado = Number(abRows[0]?.abonado ?? 0);
+    if (centavos(abonado) >= centavos(venta.total)) {
+      await conn.rollback();
+      return { error: 'Esta nota ya está liquidada. Si salió mal, usa "Cambiar productos".' };
+    }
+
+    if (devolucion) {
+      if (centavos(devolucion.monto) > centavos(abonado)) {
+        await conn.rollback();
+        return { error: `No se puede devolver más de lo que abonó la clienta (${pesos(abonado)}).` };
+      }
+      // La devolución sale de la caja abierta de quien la entrega.
+      const [cajaRows] = await conn.query<RowDataPacket[]>(
+        `SELECT id FROM sesiones_caja WHERE id = ? AND usuario_id = ? AND estado = 'abierta'`,
+        [devolucion.sesion_caja_id, session.sub]
+      );
+      if (!cajaRows[0]) {
+        await conn.rollback();
+        return { error: 'Abre tu caja para registrar la devolución.' };
+      }
+      const monto = centavos(devolucion.monto) / 100;
+      await conn.query(
+        `INSERT INTO abonos (venta_id, tipo, monto, metodo_pago, usuario_id, sesion_caja_id)
+         VALUES (?, 'devolucion', ?, ?, ?, ?)`,
+        [ventaId, -monto, devolucion.metodo_pago, session.sub, devolucion.sesion_caja_id]
+      );
+      if (devolucion.metodo_pago === 'efectivo') {
+        await conn.query(
+          `UPDATE sesiones_caja SET saldo_final_esperado = saldo_final_esperado - ? WHERE id = ?`,
+          [monto, devolucion.sesion_caja_id]
+        );
+      }
+    }
+
+    const piezas = await devolverPiezasDeNota(
+      conn, { id: Number(venta.id), folio: String(venta.folio) }, session.sub, `Nota cancelada: ${motivoLimpio}`);
+    await conn.query(
+      `UPDATE ventas SET estado = 'cancelada', cancelada_at = NOW(), cancelada_por = ?, motivo_cancelacion = ?
+       WHERE id = ?`,
+      [session.sub, motivoLimpio, ventaId]
+    );
+
+    await conn.commit();
+    revalidatePath('/ventas');
+    revalidatePath(`/ventas/${ventaId}`);
+    revalidatePath('/dashboard');
+    revalidatePath('/cuentas-por-cobrar');
+    revalidatePath('/productos');
+    revalidatePath('/inventario');
+    revalidatePath('/caja');
+    return { success: true, piezas, abonado, devuelto: devolucion ? centavos(devolucion.monto) / 100 : 0 };
+  } catch (e) {
+    await conn.rollback();
+    console.error(e);
+    return { error: 'Error al cancelar la nota.' };
+  } finally {
+    conn.release();
+  }
+}
+
+// ─── Cambiar productos de un apartado: datos para precargar el wizard ─────────
+export interface NotaParaSustituir {
+  id: number;
+  folio: string;
+  total: number;
+  abonado: number;
+  cliente: Cliente | null;
+  descuento_porcentaje: number | null;
+  /** Productos de la nota, con el stock que tendrán al regresar las piezas de esta nota. */
+  lineas: { producto: Producto; cantidad: number }[];
+  /** Productos que llevaban el 20% de la promoción. */
+  productosConDescuento: number[];
+  /** Piezas que esta nota tiene apartadas, por producto (se suman al stock disponible). */
+  apartadas: Record<number, number>;
+}
+
+export async function getNotaParaSustituir(ventaId: number): Promise<NotaParaSustituir | { error: string }> {
+  const session = await getSession();
+  if (!tienePermiso(session, 'ventas', 'editar')) {
+    return { error: 'No tienes permiso para cambiar notas (Ventas › Editar).' };
+  }
+  const [vRows] = await pool.query<RowDataPacket[]>(`
+    SELECT v.id, v.folio, v.total, v.tipo_venta, v.estado, v.cliente_id, v.descuento_porcentaje,
+           COALESCE((SELECT SUM(a.monto) FROM abonos a WHERE a.venta_id = v.id), 0) AS abonado
+    FROM ventas v WHERE v.id = ?
+  `, [ventaId]);
+  const v = vRows[0];
+  if (!v) return { error: 'La nota no existe.' };
+  if (v.tipo_venta !== 'credito') return { error: 'Solo se pueden cambiar apartados (ventas a crédito).' };
+  if (v.estado !== 'activa') return { error: 'Esta nota ya está cancelada.' };
+
+  const [detRows] = await pool.query<RowDataPacket[]>(`
+    SELECT producto_id, SUM(cantidad) AS cantidad, SUM(descuento_aplicado) AS descuento
+    FROM detalles_ventas WHERE venta_id = ? GROUP BY producto_id ORDER BY MIN(id)
+  `, [ventaId]);
+  const ids = detRows.map(d => Number(d.producto_id));
+  const [prodRows] = ids.length
+    ? await pool.query<RowDataPacket[]>(`
+        SELECT p.*, m.nombre AS marca_nombre FROM productos p
+        LEFT JOIN marcas m ON m.id = p.marca_id WHERE p.id IN (?)`, [ids])
+    : [[] as RowDataPacket[]];
+  const productos = new Map(prodRows.map(r => [Number(r.id), r as Producto]));
+
+  const apartadas: Record<number, number> = {};
+  const lineas: NotaParaSustituir['lineas'] = [];
+  for (const d of detRows) {
+    const p = productos.get(Number(d.producto_id));
+    if (!p) continue;
+    const cantidad = Number(d.cantidad);
+    apartadas[p.id] = cantidad;
+    lineas.push({
+      producto: { ...p, precio: Number(p.precio), precio_descuento: p.precio_descuento == null ? null : Number(p.precio_descuento),
+        stock: Number(p.stock ?? 0) + cantidad },
+      cantidad,
+    });
+  }
+
+  let cliente: Cliente | null = null;
+  if (v.cliente_id) {
+    const [cRows] = await pool.query<RowDataPacket[]>('SELECT * FROM clientes WHERE id = ?', [v.cliente_id]);
+    cliente = (cRows[0] as Cliente) ?? null;
+  }
+
+  return {
+    id: Number(v.id), folio: String(v.folio), total: Number(v.total), abonado: Number(v.abonado),
+    cliente, descuento_porcentaje: v.descuento_porcentaje == null ? null : Number(v.descuento_porcentaje),
+    lineas,
+    productosConDescuento: detRows.filter(d => Number(d.descuento) > 0).map(d => Number(d.producto_id)),
+    apartadas,
+  };
 }
 
 export async function getVentas(filtro?: { desde?: string; hasta?: string }): Promise<Venta[]> {
@@ -279,6 +555,10 @@ export interface AbonoListado {
   venta_creado_at: string;
   /** Este abono dejó el saldo de la venta en 0. */
   liquidacion: boolean;
+  /** La nota se canceló (apartado vencido). */
+  venta_cancelada: boolean;
+  /** 'devolucion' = dinero regresado a la clienta al cancelar (monto negativo). */
+  tipo: 'abono' | 'devolucion';
 }
 
 export async function getAbonosRecientes(): Promise<AbonoListado[]> {
@@ -288,10 +568,10 @@ export async function getAbonosRecientes(): Promise<AbonoListado[]> {
   // `liquidacion`: el acumulado de abonos de la venta hasta este abono ya cubre el total.
   const [rows] = await pool.query<RowDataPacket[]>(`
     SELECT
-      a.id, a.venta_id, v.folio, c.nombre AS cliente_nombre,
+      a.id, a.venta_id, a.tipo, v.folio, c.nombre AS cliente_nombre,
       a.monto, a.metodo_pago, u.nombre AS usuario_nombre,
-      a.creado_at, v.creado_at AS venta_creado_at,
-      SUM(a.monto) OVER (PARTITION BY a.venta_id ORDER BY a.creado_at, a.id) >= v.total AS liquidacion
+      a.creado_at, v.creado_at AS venta_creado_at, v.estado = 'cancelada' AS venta_cancelada,
+      a.tipo = 'abono' AND SUM(a.monto) OVER (PARTITION BY a.venta_id ORDER BY a.creado_at, a.id) >= v.total AS liquidacion
     FROM abonos a
     JOIN ventas v        ON v.id = a.venta_id
     LEFT JOIN clientes c ON c.id = v.cliente_id
@@ -299,16 +579,25 @@ export async function getAbonosRecientes(): Promise<AbonoListado[]> {
     ORDER BY a.creado_at DESC, a.id DESC
     LIMIT 500
   `);
-  return rows.map(r => ({ ...r, monto: Number(r.monto), liquidacion: Boolean(Number(r.liquidacion)) })) as AbonoListado[];
+  return rows.map(r => ({
+    ...r, monto: Number(r.monto),
+    liquidacion: Boolean(Number(r.liquidacion)), venta_cancelada: Boolean(Number(r.venta_cancelada)),
+  })) as AbonoListado[];
 }
 
 export async function getVentaDetalle(ventaId: number): Promise<Venta | null> {
   const [ventaRows] = await pool.query<RowDataPacket[]>(`
     SELECT v.*, c.nombre AS cliente_nombre, u.nombre AS usuario_nombre,
-           COALESCE((SELECT SUM(a.monto) FROM abonos a WHERE a.venta_id = v.id), 0) AS abonado
+           COALESCE((SELECT SUM(a.monto) FROM abonos a WHERE a.venta_id = v.id), 0) AS abonado,
+           uc.nombre AS cancelada_por_nombre,
+           vn.folio  AS sustituida_por_folio,
+           vv.folio  AS sustituye_a_folio
     FROM ventas v
     LEFT JOIN clientes c  ON c.id  = v.cliente_id
     LEFT JOIN usuarios u  ON u.id  = v.usuario_id
+    LEFT JOIN usuarios uc ON uc.id = v.cancelada_por
+    LEFT JOIN ventas  vn  ON vn.id = v.sustituida_por
+    LEFT JOIN ventas  vv  ON vv.id = v.sustituye_a
     WHERE v.id = ?
   `, [ventaId]);
 
@@ -355,13 +644,16 @@ export async function getDashboardStats() {
   const hoy        = todayLocal();
   const inicioMes  = monthStartLocal();
 
+  // Las notas canceladas no cuentan como ventas; sus abonos sí cuentan como
+  // ingreso (ese dinero se cobró: en un apartado vencido la tienda se queda el anticipo).
+  //
   // "Ingresos" = dinero realmente cobrado: una venta de contado cuenta
   // completa el día en que se hace; una venta a crédito solo cuenta lo que
   // se ha abonado (en la fecha del abono, no en la de la venta original).
   const [ventasHoy] = await pool.query<RowDataPacket[]>(
     `SELECT COUNT(*) AS total_ventas,
             COALESCE(SUM(CASE WHEN tipo_venta = 'contado' THEN total ELSE 0 END), 0) AS ingresos_contado
-     FROM ventas WHERE DATE(creado_at - INTERVAL 6 HOUR) = ?`,
+     FROM ventas WHERE estado = 'activa' AND DATE(creado_at - INTERVAL 6 HOUR) = ?`,
     [hoy]
   );
   const [abonosHoy] = await pool.query<RowDataPacket[]>(
@@ -371,7 +663,7 @@ export async function getDashboardStats() {
   const [ventasMes] = await pool.query<RowDataPacket[]>(
     `SELECT COUNT(*) AS total_ventas,
             COALESCE(SUM(CASE WHEN tipo_venta = 'contado' THEN total ELSE 0 END), 0) AS ingresos_contado
-     FROM ventas WHERE DATE(creado_at - INTERVAL 6 HOUR) >= ?`,
+     FROM ventas WHERE estado = 'activa' AND DATE(creado_at - INTERVAL 6 HOUR) >= ?`,
     [inicioMes]
   );
   const [abonosMes] = await pool.query<RowDataPacket[]>(
@@ -429,7 +721,7 @@ export async function getDashboardByRange(
        COUNT(*)                                                                    AS ventas,
        COALESCE(SUM(CASE WHEN tipo_venta = 'contado' THEN total ELSE 0 END), 0)    AS ingresos
      FROM ventas
-     WHERE DATE(creado_at - INTERVAL 6 HOUR) BETWEEN ? AND ?
+     WHERE estado = 'activa' AND DATE(creado_at - INTERVAL 6 HOUR) BETWEEN ? AND ?
      GROUP BY fecha`,
     [desde, hasta]
   );
@@ -465,7 +757,7 @@ export async function getDashboardByRange(
        SELECT venta_id, SUM(cantidad) AS cantidad_total
        FROM detalles_ventas GROUP BY venta_id
      ) dv ON dv.venta_id = v.id
-     WHERE DATE(v.creado_at - INTERVAL 6 HOUR) BETWEEN ? AND ?`,
+     WHERE v.estado = 'activa' AND DATE(v.creado_at - INTERVAL 6 HOUR) BETWEEN ? AND ?`,
     [desde, hasta]
   );
 
@@ -513,7 +805,7 @@ export async function getCuentasPorCobrar(): Promise<CuentaPorCobrar[]> {
     JOIN clientes c      ON c.id = v.cliente_id
     JOIN usuarios u      ON u.id = v.usuario_id
     LEFT JOIN abonos a   ON a.venta_id = v.id
-    WHERE v.tipo_venta = 'credito'
+    WHERE v.tipo_venta = 'credito' AND v.estado = 'activa'
     GROUP BY v.id
     HAVING saldo_pendiente > 0
     ORDER BY v.creado_at ASC
@@ -551,6 +843,8 @@ export interface DetalleVentaExportRow {
 }
 
 export interface AbonoExportRow {
+  /** 'devolucion' = dinero regresado a la clienta al cancelar la nota (monto negativo). */
+  tipo: 'abono' | 'devolucion';
   fecha: string;            // fecha del abono, hora de México
   folio: string;
   fecha_venta: string;
@@ -586,7 +880,9 @@ export async function getVentasParaExport(opciones: ExportVentasOpciones): Promi
   // creado_at está en UTC; -6h para el día/hora de America/Mexico_City (ver getDashboardStats).
   // Filtros de ventas: periodo, tipo, vendedor (quien hizo la venta) y método de
   // pago — en contado es el de la venta; en crédito, que tenga algún abono con ese método.
-  const condV: string[] = ['DATE(v.creado_at - INTERVAL 6 HOUR) BETWEEN ? AND ?'];
+  // Las notas canceladas no son ventas (sus piezas regresaron al inventario); sus abonos
+  // sí salen en la hoja de abonos porque ese dinero se cobró.
+  const condV: string[] = ["v.estado = 'activa'", 'DATE(v.creado_at - INTERVAL 6 HOUR) BETWEEN ? AND ?'];
   const paramsV: unknown[] = [o.desde, o.hasta];
   if (o.tipo !== 'todos')  { condV.push('v.tipo_venta = ?'); paramsV.push(o.tipo); }
   if (o.vendedores.length) { condV.push('v.usuario_id IN (?)'); paramsV.push(o.vendedores); }
@@ -656,6 +952,7 @@ export async function getVentasParaExport(opciones: ExportVentasOpciones): Promi
   if (o.tipo !== 'contado') {
     [abonos] = await pool.query<RowDataPacket[]>(`
       SELECT
+        a.tipo,
         DATE_FORMAT(a.creado_at - INTERVAL 6 HOUR, '%Y-%m-%d %H:%i:%s') AS fecha,
         v.folio,
         DATE_FORMAT(v.creado_at - INTERVAL 6 HOUR, '%Y-%m-%d %H:%i:%s') AS fecha_venta,
@@ -693,7 +990,7 @@ export async function getVentasParaExport(opciones: ExportVentasOpciones): Promi
       precio_unitario: Number(r.precio_unitario), descuento: Number(r.descuento), importe: Number(r.importe),
     })),
     abonos: abonos.map(r => ({
-      fecha: r.fecha, folio: r.folio, fecha_venta: r.fecha_venta, cliente_nombre: r.cliente_nombre,
+      tipo: r.tipo, fecha: r.fecha, folio: r.folio, fecha_venta: r.fecha_venta, cliente_nombre: r.cliente_nombre,
       monto: Number(r.monto), metodo_pago: r.metodo_pago, usuario_nombre: r.usuario_nombre ?? '—',
     })),
     vendedoresNombres,

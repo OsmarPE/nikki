@@ -90,6 +90,19 @@ export interface Venta {
   usuario_id: number;
   sesion_caja_id: number;
   tipo_venta: 'contado' | 'credito';
+  /**
+   * Migración 008. 'cancelada' = nota cancelada o sustituida por otra: queda en el historial,
+   * pero no cuenta como vendida ni como cuenta por cobrar. Sus abonos (si no se movieron a la
+   * nota nueva) sí siguen contando como dinero cobrado.
+   */
+  estado: 'activa' | 'cancelada';
+  cancelada_at: string | null;
+  cancelada_por: number | null;
+  motivo_cancelacion: string | null;
+  /** Nota nueva que reemplazó a esta al cambiarle los productos. */
+  sustituida_por: number | null;
+  /** Nota que esta reemplaza. */
+  sustituye_a: number | null;
   total: number;
   descuento_porcentaje: number | null;
   descuento_monto: number;
@@ -99,6 +112,10 @@ export interface Venta {
   ultimo_abono: string | null;
   cliente_nombre?: string;
   usuario_nombre?: string;
+  // solo en getVentaDetalle
+  cancelada_por_nombre?: string | null;
+  sustituida_por_folio?: string | null;
+  sustituye_a_folio?: string | null;
   detalles?: DetalleVenta[];
   // solo presentes cuando la consulta los calcula
   saldo_pendiente?: number;
@@ -110,6 +127,8 @@ export interface Venta {
 export interface Abono {
   id: number;
   venta_id: number;
+  /** 'devolucion' = dinero que se le regresó a la clienta al cancelar la nota (monto negativo). */
+  tipo: 'abono' | 'devolucion';
   monto: number;
   metodo_pago: 'efectivo' | 'transferencia' | 'tarjeta';
   usuario_id: number;

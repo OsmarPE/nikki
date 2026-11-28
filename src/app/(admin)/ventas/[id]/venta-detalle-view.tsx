@@ -1,20 +1,22 @@
 'use client';
 
 import { useState, useTransition } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useForm } from 'react-hook-form';
 import { toast } from 'sonner';
 import {
   ArrowLeft, FileDown, User, Store,
   CreditCard, Banknote, ArrowRightLeft,
-  Package, Receipt, Wallet, Plus, X, Vault,
+  Package, Receipt, Wallet, Plus, X, Vault, Ban, Replace, Info,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Separator } from '@/components/ui/separator';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { FormField } from '@/components/ui/form-field';
+import { Textarea } from '@/components/ui/textarea';
 import { cn, formatCurrency, formatDateLong, formatDateShort, formatTime } from '@/lib/utils';
-import { registrarAbono } from '@/actions/ventas';
+import { registrarAbono, cancelarVenta } from '@/actions/ventas';
 import { getSesionAbierta, abrirCaja } from '@/actions/caja';
 import { zodResolver, abonoSchema, type AbonoFormValues } from '@/lib/validations';
 import type { Venta } from '@/types';
@@ -168,14 +170,218 @@ function RegistrarAbonoModal({
   );
 }
 
+// ─── Modal — cancelar nota ─────────────────────────────────────────────────────
+// Las piezas regresan al inventario. Lo abonado se queda en la tienda, salvo que se
+// marque "Devolver dinero": entonces sale de la caja abierta de quien cancela (el corte
+// lo descuenta), y si no tiene caja abierta, el modal le deja abrirla ahí mismo.
+const MOTIVOS_RAPIDOS = ['Apartado vencido', 'Nota equivocada', 'La clienta ya no lo quiere'];
+type MetodoPago = 'efectivo' | 'transferencia' | 'tarjeta';
+
+function CancelarNotaModal({
+  open, onClose, venta, abonado, onCancelada, cajaAbierta: cajaAbiertaInicial,
+}: {
+  open: boolean;
+  onClose: () => void;
+  venta: Venta;
+  abonado: number;
+  onCancelada: () => void;
+  cajaAbierta: boolean;
+}) {
+  const [pending, startTransition] = useTransition();
+  const [motivo, setMotivo] = useState('');
+  const [devolver, setDevolver] = useState(false);
+  const [montoDev, setMontoDev] = useState(abonado.toFixed(2));
+  const [metodoDev, setMetodoDev] = useState<MetodoPago>('efectivo');
+  // null = lo que diga la página (se actualiza con router.refresh); true/false = lo que pasó en este modal.
+  const [cajaLocal, setCajaAbierta] = useState<boolean | null>(null);
+  const cajaAbierta = cajaLocal ?? cajaAbiertaInicial;
+  const [saldoInicial, setSaldoInicial] = useState('0');
+  const detalles = venta.detalles ?? [];
+  const piezas = detalles.reduce((s, d) => s + Number(d.cantidad), 0);
+  const monto = Number(montoDev);
+
+  function handleAbrirCaja() {
+    const inicial = Number(saldoInicial);
+    if (!Number.isFinite(inicial) || inicial < 0) { toast.error('Ingresa un efectivo inicial válido.'); return; }
+    startTransition(async () => {
+      const r = await abrirCaja(inicial);
+      if (r?.error) { toast.error(r.error); return; }
+      toast.success('Caja abierta. Ya puedes registrar la devolución.');
+      setCajaAbierta(true);
+    });
+  }
+
+  function confirmar() {
+    if (motivo.trim().length < 3) { toast.error('Escribe el motivo de la cancelación.'); return; }
+    if (devolver) {
+      if (!cajaAbierta) { toast.error('Abre tu caja para registrar la devolución.'); return; }
+      if (!Number.isFinite(monto) || monto <= 0) { toast.error('Escribe cuánto se le devuelve.'); return; }
+      if (Math.round(monto * 100) > Math.round(abonado * 100)) {
+        toast.error(`No se puede devolver más de lo abonado (${formatCurrency(abonado)}).`); return;
+      }
+    }
+    startTransition(async () => {
+      let devolucion = null;
+      if (devolver) {
+        const sesion = await getSesionAbierta();
+        if (!sesion) {
+          setCajaAbierta(false);
+          toast.error('Tu caja ya no está abierta. Ábrela para registrar la devolución.');
+          return;
+        }
+        devolucion = { monto, metodo_pago: metodoDev, sesion_caja_id: sesion.id };
+      }
+      const r = await cancelarVenta(venta.id, motivo, devolucion);
+      if (r?.error) { toast.error(r.error); return; }
+      const msgPiezas = `${r.piezas} ${r.piezas === 1 ? 'pieza regresó' : 'piezas regresaron'} al inventario`;
+      toast.success(r.devuelto
+        ? `Nota cancelada. ${msgPiezas} y se registró la devolución de ${formatCurrency(r.devuelto)}.`
+        : `Nota cancelada. ${msgPiezas}.`);
+      setMotivo('');
+      setDevolver(false);
+      onCancelada();
+    });
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={v => !v && onClose()}>
+      <DialogContent className="max-w-md p-0 gap-0 overflow-hidden">
+        <DialogHeader className="px-5 pt-5 pb-3 border-b border-border/60">
+          <DialogTitle className="text-sm font-semibold">Cancelar nota {venta.folio}</DialogTitle>
+        </DialogHeader>
+        <div className="px-5 py-4 space-y-4">
+          <div className="space-y-1.5">
+            <p className="text-xs text-muted-foreground">
+              {piezas === 1 ? 'Esta pieza regresa' : `Estas ${piezas} piezas regresan`} al inventario:
+            </p>
+            <ul className="rounded-lg border border-border divide-y divide-border/50 text-sm">
+              {detalles.map(d => (
+                <li key={d.id} className="flex items-center justify-between gap-3 px-3 py-2">
+                  <span className="truncate">{d.producto_nombre ?? '—'}</span>
+                  <span className="text-muted-foreground tabular-nums shrink-0">× {d.cantidad}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+
+          {abonado > 0 && (
+            <div className="rounded-lg border border-border px-3 py-3 space-y-3">
+              <p className="text-xs">La clienta abonó <b>{formatCurrency(abonado)}</b>.</p>
+              <label className="flex items-center gap-2 text-sm font-medium cursor-pointer">
+                <input
+                  type="checkbox"
+                  className="h-3.5 w-3.5 accent-foreground cursor-pointer"
+                  checked={devolver}
+                  onChange={e => { setDevolver(e.target.checked); if (e.target.checked) setMontoDev(abonado.toFixed(2)); }}
+                />
+                Devolver dinero a la clienta
+              </label>
+
+              {!devolver ? (
+                <p className="text-[11px] text-muted-foreground leading-relaxed">
+                  Sin marcar, el dinero <b>se queda en la tienda</b>: no sale de caja y sigue contando como cobrado.
+                </p>
+              ) : !cajaAbierta ? (
+                <div className="space-y-3">
+                  <div className="flex items-start gap-2.5 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 text-amber-800">
+                    <Vault size={15} className="shrink-0 mt-0.5" />
+                    <p className="text-xs leading-relaxed">
+                      Para devolver dinero necesitas <b>abrir tu caja</b>, así la salida se descuenta en tu corte del día.
+                    </p>
+                  </div>
+                  <FormField label="Efectivo inicial en caja" type="number" step="0.01" min="0"
+                    value={saldoInicial} onChange={e => setSaldoInicial(e.target.value)} />
+                  <Button type="button" variant="outline" size="sm" disabled={pending} onClick={handleAbrirCaja}>
+                    {pending ? 'Abriendo caja…' : 'Abrir caja'}
+                  </Button>
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  <FormField label="Monto a devolver" type="number" step="0.01" min="0" max={abonado}
+                    value={montoDev} onChange={e => setMontoDev(e.target.value)} />
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-medium text-foreground">¿Cómo se le devuelve?</label>
+                    <div className="grid grid-cols-3 gap-2">
+                      {(Object.keys(METODO_LABEL) as MetodoPago[]).map(m => (
+                        <button
+                          key={m}
+                          type="button"
+                          onClick={() => setMetodoDev(m)}
+                          className={cn(
+                            'flex items-center justify-center gap-1.5 rounded-md px-2 py-2 text-xs font-medium border transition-colors',
+                            metodoDev === m ? 'bg-foreground text-background border-foreground' : 'border-border hover:bg-muted',
+                          )}
+                        >
+                          {METODO_ICON[m]}
+                          {METODO_LABEL[m]}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="flex items-start gap-2.5 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 text-amber-800">
+                    <Info size={15} className="shrink-0 mt-0.5" />
+                    <p className="text-xs leading-relaxed">
+                      Se registra como <b>salida de tu caja</b>
+                      {metodoDev === 'efectivo' ? ': se descuenta del efectivo esperado en tu corte.' : ' y se resta de lo cobrado.'}
+                      {Number.isFinite(monto) && monto > 0 && Math.round(monto * 100) < Math.round(abonado * 100) && (
+                        <> Los {formatCurrency(abonado - monto)} restantes se quedan en la tienda.</>
+                      )}
+                    </p>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          <div className="space-y-1.5">
+            <label className="text-xs font-medium text-foreground">Motivo</label>
+            <div className="flex flex-wrap gap-1.5">
+              {MOTIVOS_RAPIDOS.map(m => (
+                <button
+                  key={m}
+                  type="button"
+                  onClick={() => setMotivo(m)}
+                  className={cn(
+                    'px-2.5 py-1 rounded-md text-xs font-medium border transition-colors',
+                    motivo === m ? 'bg-foreground text-background border-foreground' : 'border-border hover:bg-muted',
+                  )}
+                >
+                  {m}
+                </button>
+              ))}
+            </div>
+            <Textarea
+              value={motivo}
+              onChange={e => setMotivo(e.target.value)}
+              maxLength={255}
+              rows={2}
+              placeholder="Ej. Pasaron 30 días y no regresó a pagar"
+            />
+          </div>
+        </div>
+        <div className="flex justify-end gap-2 px-5 pb-4 border-t border-border/60 pt-3">
+          <Button type="button" variant="ghost" onClick={onClose}>Volver</Button>
+          <Button type="button" variant="destructive" disabled={pending} onClick={confirmar}>
+            <Ban size={13} />
+            {pending ? 'Cancelando…' : 'Cancelar nota'}
+          </Button>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 // ─── Vista principal ──────────────────────────────────────────────────────────
-export default function VentaDetalleView({ venta, puedeAbonar, cajaAbierta }: {
+export default function VentaDetalleView({ venta, puedeAbonar, puedeEditar, cajaAbierta }: {
   venta: Venta;
   puedeAbonar: boolean;
+  /** Ventas › Editar: cancelar la nota o cambiarle los productos (solo apartados). */
+  puedeEditar: boolean;
   cajaAbierta: boolean;
 }) {
   const router = useRouter();
   const [modalAbono, setModalAbono] = useState(false);
+  const [modalCancelar, setModalCancelar] = useState(false);
 
   const detalles          = venta.detalles ?? [];
   const descuentoTotal    = detalles.reduce((s, d) => s + Number(d.descuento_aplicado ?? 0), 0);
@@ -185,6 +391,14 @@ export default function VentaDetalleView({ venta, puedeAbonar, cajaAbierta }: {
   const esCredito         = venta.tipo_venta === 'credito';
   const saldoPendiente    = Number(venta.saldo_pendiente ?? 0);
   const abonos            = venta.abonos ?? [];
+  // Neto: lo abonado menos lo que se le devolvió a la clienta al cancelar.
+  const abonado           = Number(venta.total) - saldoPendiente;
+  const devuelto          = -abonos.filter(a => a.tipo === 'devolucion').reduce((s, a) => s + Number(a.monto), 0);
+  const cancelada         = venta.estado === 'cancelada';
+  // Por ahora solo los apartados se cancelan o se cambian. Uno liquidado ya no se
+  // cancela (la clienta se llevó sus piezas), solo se le pueden cambiar productos.
+  const puedeCambiar      = puedeEditar && esCredito && !cancelada;
+  const puedeCancelar     = puedeCambiar && saldoPendiente > 0;
 
   return (
     <div className="max-w-3xl space-y-6">
@@ -215,15 +429,73 @@ export default function VentaDetalleView({ venta, puedeAbonar, cajaAbierta }: {
           </div>
         </div>
 
-        <Button
-          onClick={() => window.open(`/api/pdf/${venta.id}`, '_blank')}
-          className="gap-1.5"
-          variant="outline"
-        >
-          <FileDown size={14} />
-          Descargar PDF
-        </Button>
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          {puedeCambiar && (
+            <Button variant="outline" className="gap-1.5"
+              onClick={() => router.push(`/ventas/nueva/wizard?sustituir=${venta.id}`)}>
+              <Replace size={14} />
+              Cambiar productos
+            </Button>
+          )}
+          {puedeCancelar && (
+            <Button variant="destructive" className="gap-1.5" onClick={() => setModalCancelar(true)}>
+              <Ban size={14} />
+              Cancelar nota
+            </Button>
+          )}
+          <Button
+            onClick={() => window.open(`/api/pdf/${venta.id}`, '_blank')}
+            className="gap-1.5"
+            variant="outline"
+          >
+            <FileDown size={14} />
+            Descargar PDF
+          </Button>
+        </div>
       </div>
+
+      {/* ── Nota cancelada / cambiada ── */}
+      {cancelada && (
+        <div className="flex items-start gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-red-800">
+          <Ban size={16} className="shrink-0 mt-0.5" />
+          <div className="text-sm space-y-0.5">
+            <p className="font-semibold">
+              {venta.sustituida_por ? 'Nota cambiada' : 'Nota cancelada'}
+              {venta.cancelada_at && <> el {formatDateShort(venta.cancelada_at)}</>}
+              {venta.cancelada_por_nombre && <> por {venta.cancelada_por_nombre}</>}
+            </p>
+            {venta.sustituida_por ? (
+              <p>
+                Se le cambiaron los productos: sus abonos pasaron a la nota{' '}
+                <Link href={`/ventas/${venta.sustituida_por}`} className="font-mono font-semibold underline underline-offset-2">
+                  {venta.sustituida_por_folio ?? 'nueva'}
+                </Link>.
+              </p>
+            ) : (
+              <p>
+                {venta.motivo_cancelacion && <>Motivo: {venta.motivo_cancelacion}. </>}
+                Las piezas regresaron al inventario
+                {devuelto > 0
+                  ? <>; se le devolvieron {formatCurrency(devuelto)} a la clienta
+                      {abonado > 0 ? <> y {formatCurrency(abonado)} se quedaron en la tienda.</> : '.'}</>
+                  : abonado > 0 ? <>; lo abonado ({formatCurrency(abonado)}) se quedó en la tienda.</> : '.'}
+              </p>
+            )}
+          </div>
+        </div>
+      )}
+      {venta.sustituye_a && (
+        <div className="flex items-start gap-3 rounded-xl border border-border bg-muted/40 px-4 py-3">
+          <Replace size={16} className="shrink-0 mt-0.5 text-muted-foreground" />
+          <p className="text-sm">
+            Esta nota reemplaza a la nota{' '}
+            <Link href={`/ventas/${venta.sustituye_a}`} className="font-mono font-semibold underline underline-offset-2">
+              {venta.sustituye_a_folio ?? 'anterior'}
+            </Link>{' '}
+            (cambio de productos). Sus abonos vienen de esa nota.
+          </p>
+        </div>
+      )}
 
       {/* ── Stat cards ── */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
@@ -232,7 +504,16 @@ export default function VentaDetalleView({ venta, puedeAbonar, cajaAbierta }: {
           label={esCredito ? 'Total de la venta' : 'Total cobrado'}
           value={<span className="text-base font-bold">{formatCurrency(Number(venta.total))}</span>}
         />
-        {esCredito ? (
+        {esCredito && cancelada ? (
+          <StatCard
+            icon={Ban}
+            label="Estado"
+            value={<span className="text-base font-bold text-red-600">{venta.sustituida_por ? 'Cambiada' : 'Cancelada'}</span>}
+            sub={venta.sustituida_por ? 'Ver la nota nueva'
+              : abonado > 0 ? `Se quedó en tienda: ${formatCurrency(abonado)}`
+              : devuelto > 0 ? 'Anticipo devuelto' : 'Sin abonos'}
+          />
+        ) : esCredito ? (
           <StatCard
             icon={Wallet}
             label="Saldo pendiente"
@@ -387,7 +668,7 @@ export default function VentaDetalleView({ venta, puedeAbonar, cajaAbierta }: {
               <Wallet size={14} className="text-muted-foreground" />
               <span className="text-sm font-medium">Historial de abonos</span>
             </div>
-            {saldoPendiente > 0 && (puedeAbonar ? (
+            {saldoPendiente > 0 && !cancelada && (puedeAbonar ? (
               <Button size="sm" onClick={() => setModalAbono(true)}>
                 <Plus size={13} />
                 Registrar abono
@@ -412,25 +693,42 @@ export default function VentaDetalleView({ venta, puedeAbonar, cajaAbierta }: {
                       {METODO_ICON[a.metodo_pago]}
                     </div>
                     <div>
-                      <p className="text-sm font-medium">{METODO_LABEL[a.metodo_pago]}</p>
+                      <p className={cn('text-sm font-medium', a.tipo === 'devolucion' && 'text-red-600')}>
+                        {a.tipo === 'devolucion' ? `Devolución a la clienta · ${METODO_LABEL[a.metodo_pago]}` : METODO_LABEL[a.metodo_pago]}
+                      </p>
                       <p className="text-[11px] text-muted-foreground">
                         {formatDateLong(a.creado_at)} · {formatTime(a.creado_at)} · {a.usuario_nombre ?? '—'}
                       </p>
                     </div>
                   </div>
-                  <p className="text-sm font-semibold tabular-nums">{formatCurrency(Number(a.monto))}</p>
+                  <p className={cn('text-sm font-semibold tabular-nums', a.tipo === 'devolucion' && 'text-red-600')}>
+                    {formatCurrency(Number(a.monto))}
+                  </p>
                 </div>
               ))}
             </div>
           )}
 
           <div className="border-t border-border/60 bg-muted/20 px-5 py-3 flex items-center justify-between">
-            <span className="text-sm text-muted-foreground">Total abonado</span>
+            <span className="text-sm text-muted-foreground">
+              {devuelto > 0 ? 'Abonado menos lo devuelto' : 'Total abonado'}
+            </span>
             <span className="text-sm font-semibold tabular-nums">
-              {formatCurrency(Number(venta.total) - saldoPendiente)}
+              {formatCurrency(abonado)}
             </span>
           </div>
         </div>
+      )}
+
+      {puedeCancelar && (
+        <CancelarNotaModal
+          open={modalCancelar}
+          onClose={() => setModalCancelar(false)}
+          venta={venta}
+          abonado={abonado}
+          cajaAbierta={cajaAbierta}
+          onCancelada={() => { setModalCancelar(false); router.refresh(); }}
+        />
       )}
 
       <RegistrarAbonoModal

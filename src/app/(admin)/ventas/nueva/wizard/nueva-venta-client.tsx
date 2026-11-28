@@ -9,7 +9,7 @@ import {
   Search, Plus, Minus, Trash2, X,
   CheckCircle2, ArrowLeft, ArrowRight,
   Banknote, ArrowRightLeft, FileDown, Package,
-  UserPlus, Calculator,
+  UserPlus, Calculator, Replace,
 } from 'lucide-react';
 import { z } from 'zod';
 import { Button } from '@/components/ui/button';
@@ -24,7 +24,7 @@ import { cn } from '@/lib/utils';
 import { tienePunteroFino } from '@/lib/dispositivo';
 import { formatCurrency } from '@/lib/utils';
 import { calcularCarrito, calcularCandidatosDescuento } from '@/lib/promocion';
-import { procesarVenta } from '@/actions/ventas';
+import { procesarVenta, type NotaParaSustituir } from '@/actions/ventas';
 import { crearCliente } from '@/actions/clientes';
 import { listarProductosPOS } from '@/actions/productos';
 import { zodResolver, clienteSchema, type ClienteFormValues } from '@/lib/validations';
@@ -35,7 +35,11 @@ interface LineaCarrito { producto: Producto; cantidad: number }
 type MetodoPago = 'efectivo' | 'transferencia' | 'tarjeta';
 type TipoVenta = 'contado' | 'credito';
 type DescuentoGlobal = number | null;
-interface VentaExitosa { ventaId: number; folio: string; tipoVenta: TipoVenta; saldoPendiente: number }
+interface VentaExitosa {
+  ventaId: number; folio: string; tipoVenta: TipoVenta; saldoPendiente: number;
+  /** Folio de la nota que esta reemplazó (cambio de productos). */
+  folioSustituido: string | null;
+}
 
 const OPCIONES_DESCUENTO_GLOBAL = [10, 20, 30] as const;
 
@@ -444,6 +448,7 @@ function PasoCliente({
 function PasoPago({
   tipoVenta, onChangeTipoVenta, metodo, onChange, total, montoRecibido, onMontoRecibido,
   abonoInicialMonto, onAbonoInicialMonto, abonoInicialMetodo, onAbonoInicialMetodo,
+  soloCredito = false, abonadoPrevio = 0,
 }: {
   tipoVenta: TipoVenta;
   onChangeTipoVenta: (t: TipoVenta) => void;
@@ -456,16 +461,24 @@ function PasoPago({
   onAbonoInicialMonto: (v: string) => void;
   abonoInicialMetodo: MetodoPago;
   onAbonoInicialMetodo: (m: MetodoPago) => void;
+  /** Cambio de productos de un apartado: la nota nueva también es a crédito. */
+  soloCredito?: boolean;
+  /** Lo que la clienta ya abonó en la nota que se reemplaza (pasa a la nueva). */
+  abonadoPrevio?: number;
 }) {
   const cambio = montoRecibido ? Number(montoRecibido) - total : null;
+  const porPagar = Math.max(0, total - abonadoPrevio);
 
   return (
     <div className="space-y-4">
       <div>
         <h3 className="text-sm font-semibold">Forma de pago</h3>
-        <p className="text-xs text-muted-foreground mt-0.5">¿La venta se paga de contado o a crédito?</p>
+        <p className="text-xs text-muted-foreground mt-0.5">
+          {soloCredito ? 'La nota nueva sigue siendo un apartado (crédito).' : '¿La venta se paga de contado o a crédito?'}
+        </p>
       </div>
 
+      {!soloCredito && (
       <div className="grid grid-cols-2 gap-3">
         <button
           onClick={() => onChangeTipoVenta('contado')}
@@ -496,6 +509,7 @@ function PasoPago({
           </p>
         </button>
       </div>
+      )}
 
       {tipoVenta === 'contado' ? (
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -524,13 +538,19 @@ function PasoPago({
         <div className="rounded-xl border border-border overflow-hidden">
           <div className="flex items-center gap-2 px-4 py-3 border-b border-border/60 bg-muted/30">
             <Calculator size={14} className="text-muted-foreground" />
-            <span className="text-sm font-medium">Abono inicial (opcional)</span>
+            <span className="text-sm font-medium">{abonadoPrevio > 0 ? 'Abono de hoy (opcional)' : 'Abono inicial (opcional)'}</span>
           </div>
           <div className="px-4 py-4 space-y-4">
             <div className="flex items-center justify-between text-sm">
               <span className="text-muted-foreground">Total de la venta</span>
               <span className="font-bold tabular-nums text-base">{formatCurrency(total)}</span>
             </div>
+            {abonadoPrevio > 0 && (
+              <div className="flex items-center justify-between text-sm">
+                <span className="text-muted-foreground">Ya abonado (pasa a esta nota)</span>
+                <span className="font-medium tabular-nums">−{formatCurrency(abonadoPrevio)}</span>
+              </div>
+            )}
             <div className="space-y-1.5">
               <label className="text-xs font-medium text-foreground">Monto que entrega ahora el cliente</label>
               <div className="relative">
@@ -538,7 +558,7 @@ function PasoPago({
                 <input
                   type="number"
                   min={0}
-                  max={total}
+                  max={porPagar}
                   step="0.50"
                   placeholder="0.00 — sin abono inicial"
                   value={abonoInicialMonto}
@@ -575,7 +595,7 @@ function PasoPago({
             <div className="flex items-center justify-between rounded-lg px-4 py-3 border border-border bg-muted/20 font-medium">
               <span className="text-sm text-muted-foreground">Saldo pendiente</span>
               <span className="text-lg font-bold tabular-nums">
-                {formatCurrency(total - Math.min(total, Number(abonoInicialMonto) || 0))}
+                {formatCurrency(Math.max(0, porPagar - (Number(abonoInicialMonto) || 0)))}
               </span>
             </div>
           </div>
@@ -667,16 +687,17 @@ function PasoPago({
 
 // ─── Paso 4 — Confirmar ────────────────────────────────────────────────────────
 function PasoConfirmar({
-  carrito, cliente, tipoVenta, metodo, abonoInicialMonto,
+  carrito, cliente, tipoVenta, metodo, abonoInicialMonto, abonadoPrevio = 0,
 }: {
   carrito: ReturnType<typeof calcularCarrito>;
   cliente: Cliente | null;
   tipoVenta: TipoVenta;
   metodo: MetodoPago;
   abonoInicialMonto: string;
+  abonadoPrevio?: number;
 }) {
   const metodoInfo = METODOS.find(m => m.value === metodo)!;
-  const abonoInicial = Math.min(carrito.total, Number(abonoInicialMonto) || 0);
+  const abonoInicial = Math.min(Math.max(0, carrito.total - abonadoPrevio), Number(abonoInicialMonto) || 0);
   return (
     <div className="space-y-5">
       <div>
@@ -752,13 +773,19 @@ function PasoConfirmar({
 
       {tipoVenta === 'credito' && (
         <div className="rounded-xl border border-border px-4 py-3 space-y-2">
+          {abonadoPrevio > 0 && (
+            <div className="flex justify-between text-sm">
+              <span className="text-muted-foreground">Ya abonado (de la nota anterior)</span>
+              <span className="font-medium tabular-nums">{formatCurrency(abonadoPrevio)}</span>
+            </div>
+          )}
           <div className="flex justify-between text-sm">
-            <span className="text-muted-foreground">Abono inicial</span>
+            <span className="text-muted-foreground">{abonadoPrevio > 0 ? 'Abono de hoy' : 'Abono inicial'}</span>
             <span className="font-medium tabular-nums">{formatCurrency(abonoInicial)}</span>
           </div>
           <div className="flex justify-between text-sm font-semibold">
             <span>Saldo pendiente</span>
-            <span className="tabular-nums">{formatCurrency(carrito.total - abonoInicial)}</span>
+            <span className="tabular-nums">{formatCurrency(Math.max(0, carrito.total - abonadoPrevio - abonoInicial))}</span>
           </div>
         </div>
       )}
@@ -768,7 +795,7 @@ function PasoConfirmar({
 
 // ─── Pantalla de éxito ─────────────────────────────────────────────────────────
 function PantallaExito({
-  folio, ventaId, carrito, cliente, tipoVenta, metodo, saldoPendiente, onNueva,
+  folio, ventaId, carrito, cliente, tipoVenta, metodo, saldoPendiente, onNueva, folioSustituido = null, onVerNota,
 }: {
   folio: string;
   ventaId: number;
@@ -778,6 +805,8 @@ function PantallaExito({
   metodo: MetodoPago;
   saldoPendiente: number;
   onNueva: () => void;
+  folioSustituido?: string | null;
+  onVerNota?: () => void;
 }) {
   const metodoInfo = METODOS.find(m => m.value === metodo)!;
   return (
@@ -788,10 +817,15 @@ function PantallaExito({
           <CheckCircle2 size={30} className="text-green-600" />
         </div>
         <div>
-          <h2 className="text-xl font-bold">¡Venta registrada!</h2>
+          <h2 className="text-xl font-bold">{folioSustituido ? '¡Productos cambiados!' : '¡Venta registrada!'}</h2>
           <p className="text-sm text-muted-foreground mt-1">
             Folio: <span className="font-mono font-semibold text-foreground">{folio}</span>
           </p>
+          {folioSustituido && (
+            <p className="text-xs text-muted-foreground mt-1">
+              Reemplaza a la nota <span className="font-mono">{folioSustituido}</span>, que quedó cancelada.
+            </p>
+          )}
         </div>
       </div>
 
@@ -833,7 +867,9 @@ function PantallaExito({
           'flex items-center justify-between rounded-lg px-4 py-3 border font-medium',
           saldoPendiente > 0 ? 'bg-amber-50 border-amber-200 text-amber-700' : 'bg-green-50 border-green-200 text-green-700',
         )}>
-          <span className="text-sm">{saldoPendiente > 0 ? 'Saldo pendiente' : 'Liquidada con el abono inicial'}</span>
+          <span className="text-sm">
+            {saldoPendiente > 0 ? 'Saldo pendiente' : folioSustituido ? 'Liquidada' : 'Liquidada con el abono inicial'}
+          </span>
           {saldoPendiente > 0 && <span className="text-lg font-bold tabular-nums">{formatCurrency(saldoPendiente)}</span>}
         </div>
       )}
@@ -869,10 +905,16 @@ function PantallaExito({
           <FileDown size={15} />
           Descargar PDF
         </a>
-        <Button variant="default" size={'lg'} className="flex-1 h-10" onClick={onNueva}>
-          <Plus size={13} />
-          Nueva venta
-        </Button>
+        {folioSustituido && onVerNota ? (
+          <Button variant="default" size={'lg'} className="flex-1 h-10" onClick={onVerNota}>
+            Ver nota nueva
+          </Button>
+        ) : (
+          <Button variant="default" size={'lg'} className="flex-1 h-10" onClick={onNueva}>
+            <Plus size={13} />
+            Nueva venta
+          </Button>
+        )}
       </div>
     </div>
   );
@@ -1001,11 +1043,13 @@ function TarjetaProducto({ p, onClick }: { p: Producto; onClick: () => void }) {
 const PRODUCTOS_POR_PAGINA = 15;
 
 function BuscadorProductos({
-  open, onClose, onAgregar,
+  open, onClose, onAgregar, ajustarStock,
 }: {
   open: boolean;
   onClose: () => void;
   onAgregar: (p: Producto) => void;
+  /** Cambio de productos: suma al stock las piezas que ya tiene apartadas la nota. */
+  ajustarStock?: (p: Producto) => Producto;
 }) {
   const [query, setQuery]     = useState('');
   const [page, setPage]       = useState(0); // 0-indexed, para PaginationControls
@@ -1016,10 +1060,10 @@ function BuscadorProductos({
   const cargar = useCallback(async (q: string, p: number) => {
     setBuscando(true);
     const r = await listarProductosPOS(q, p + 1, PRODUCTOS_POR_PAGINA);
-    setItems(r.items);
+    setItems(ajustarStock ? r.items.map(ajustarStock) : r.items);
     setTotal(r.total);
     setBuscando(false);
-  }, []);
+  }, [ajustarStock]);
 
   // Carga la lista al abrir el modal, al cambiar de página, y (con un pequeño
   // debounce) al escribir en el buscador — así siempre hay algo que elegir,
@@ -1136,21 +1180,24 @@ function BuscadorProductos({
 
 // ─── Componente principal ──────────────────────────────────────────────────────
 export default function NuevaVentaClient({
-  sesionCajaId, clientesIniciales, productosIniciales,
+  sesionCajaId, clientesIniciales, productosIniciales, sustituir = null,
 }: {
   sesionCajaId: number;
   clientesIniciales: Cliente[];
   productosIniciales: Producto[];
+  /** Cambiar productos de un apartado: arranca con los productos y la clienta de esa nota. */
+  sustituir?: NotaParaSustituir | null;
 }) {
   const router = useRouter();
 
   // Estado wizard
   const [paso, setPaso]           = useState(1);
-  const [lineas, setLineas]       = useState<LineaCarrito[]>([]);
-  const [productosConDescuento, setProductosConDescuento] = useState<Set<number>>(new Set());
-  const [descuentoGlobalPct, setDescuentoGlobalPct] = useState<DescuentoGlobal>(null);
-  const [cliente, setCliente]     = useState<Cliente | null>(null);
-  const [tipoVenta, setTipoVenta] = useState<TipoVenta>('contado');
+  const [lineas, setLineas]       = useState<LineaCarrito[]>(() => sustituir?.lineas ?? []);
+  const [productosConDescuento, setProductosConDescuento] = useState<Set<number>>(
+    () => new Set(sustituir?.productosConDescuento ?? []));
+  const [descuentoGlobalPct, setDescuentoGlobalPct] = useState<DescuentoGlobal>(sustituir?.descuento_porcentaje ?? null);
+  const [cliente, setCliente]     = useState<Cliente | null>(sustituir?.cliente ?? null);
+  const [tipoVenta, setTipoVenta] = useState<TipoVenta>(sustituir ? 'credito' : 'contado');
   const [metodo, setMetodo]       = useState<MetodoPago>('efectivo');
   const [montoRecibido, setMontoRecibido] = useState<string>('');
   const [abonoInicialMonto, setAbonoInicialMonto]   = useState<string>('');
@@ -1170,8 +1217,21 @@ export default function NuevaVentaClient({
   const carrito = calcularCarrito(lineas, productosConDescuento, descuentoGlobalPct);
   const candidatosDescuento = calcularCandidatosDescuento(lineas);
 
+  // Cambio de productos: lo ya abonado pasa a la nota nueva, así que su total no puede ser menor.
+  const abonadoPrevio = sustituir?.abonado ?? 0;
+  const faltaParaAbonado = sustituir
+    ? Math.round((abonadoPrevio + (Number(abonoInicialMonto) || 0) - carrito.total) * 100) / 100
+    : 0;
+  // Las piezas que tiene apartadas la nota vieja regresan al stock al confirmar el cambio.
+  const apartadas = sustituir?.apartadas;
+  const ajustarStock = useCallback((p: Producto): Producto => {
+    const extra = apartadas?.[p.id] ?? 0;
+    return extra > 0 ? { ...p, stock: Number(p.stock ?? 0) + extra } : p;
+  }, [apartadas]);
+
   // ── Carrito ────────────────────────────────────────────────────────────────
-  function agregarProducto(p: Producto) {
+  function agregarProducto(producto: Producto) {
+    const p = ajustarStock(producto);
     const stock = Number(p.stock ?? 0);
     setLineas(prev => {
       const idx = prev.findIndex(l => l.producto.id === p.id);
@@ -1240,10 +1300,12 @@ export default function NuevaVentaClient({
         productosConDescuento: Array.from(productosConDescuento),
         descuentoGlobalPorcentaje: descuentoGlobalPct,
         abonoInicial,
+        sustituyeA: sustituir?.id ?? null,
       });
       if (r?.error) { toast.error(r.error); return; }
-      const saldoPendiente = tipoVenta === 'credito' ? carrito.total - (abonoInicial?.monto ?? 0) : 0;
-      setExitosa({ ventaId: r.ventaId!, folio: r.folio!, tipoVenta, saldoPendiente });
+      const saldoPendiente = tipoVenta === 'credito'
+        ? Math.max(0, carrito.total - abonadoPrevio - (abonoInicial?.monto ?? 0)) : 0;
+      setExitosa({ ventaId: r.ventaId!, folio: r.folio!, tipoVenta, saldoPendiente, folioSustituido: r.folioSustituido ?? null });
     });
   }
 
@@ -1283,6 +1345,8 @@ export default function NuevaVentaClient({
           metodo={metodo}
           saldoPendiente={exitosa.saldoPendiente}
           onNueva={nuevaVenta}
+          folioSustituido={exitosa.folioSustituido}
+          onVerNota={() => router.push(`/ventas/${exitosa.ventaId}`)}
         />
       </div>
     );
@@ -1296,15 +1360,36 @@ export default function NuevaVentaClient({
         <div className="flex items-center gap-3">
 
           <div>
-            <h1 className="text-lg font-semibold leading-tight">Nueva venta</h1>
+            <h1 className="text-lg font-semibold leading-tight">{sustituir ? 'Cambiar productos' : 'Nueva venta'}</h1>
             <p className="text-xs text-muted-foreground mt-0.5">Paso {paso} de {PASOS.length}</p>
           </div>
         </div>
-        <Button variant="ghost" size="sm" onClick={() => router.push('/ventas')}>
+        <Button variant="ghost" size="sm" onClick={() => router.push(sustituir ? `/ventas/${sustituir.id}` : '/ventas')}>
           <X size={13} />
           Cancelar
         </Button>
       </div>
+
+      {sustituir && (
+        <div className="flex items-start gap-3 rounded-xl border border-border bg-muted/40 px-4 py-3">
+          <Replace size={16} className="shrink-0 mt-0.5 text-muted-foreground" />
+          <div className="text-sm space-y-0.5">
+            <p>
+              Cambiando los productos de la nota <span className="font-mono font-semibold">{sustituir.folio}</span>
+              {' '}(total anterior {formatCurrency(sustituir.total)}).
+            </p>
+            <p className="text-xs text-muted-foreground">
+              Quita o agrega productos. Al confirmar, esa nota se cancela, sus piezas regresan al inventario
+              {abonadoPrevio > 0 && <> y lo ya abonado (<b>{formatCurrency(abonadoPrevio)}</b>) pasa a la nota nueva</>}.
+            </p>
+            {faltaParaAbonado > 0 && (
+              <p className="text-xs font-medium text-red-600">
+                El total nuevo es menor a lo ya abonado: faltan {formatCurrency(faltaParaAbonado)} en productos.
+              </p>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* Stepper */}
       <Stepper paso={paso} />
@@ -1350,6 +1435,8 @@ export default function NuevaVentaClient({
             onAbonoInicialMonto={setAbonoInicialMonto}
             abonoInicialMetodo={abonoInicialMetodo}
             onAbonoInicialMetodo={setAbonoInicialMetodo}
+            soloCredito={sustituir != null}
+            abonadoPrevio={abonadoPrevio}
           />
         )}
         {paso === 4 && (
@@ -1359,6 +1446,7 @@ export default function NuevaVentaClient({
             tipoVenta={tipoVenta}
             metodo={metodo}
             abonoInicialMonto={abonoInicialMonto}
+            abonadoPrevio={abonadoPrevio}
           />
         )}
       </div>
@@ -1385,8 +1473,8 @@ export default function NuevaVentaClient({
             <ArrowRight size={13} />
           </Button>
         ) : (
-          <Button variant="default" onClick={confirmar} disabled={pending || lineas.length === 0}>
-            {pending ? 'Procesando…' : 'Confirmar venta'}
+          <Button variant="default" onClick={confirmar} disabled={pending || lineas.length === 0 || faltaParaAbonado > 0}>
+            {pending ? 'Procesando…' : sustituir ? 'Confirmar cambio' : 'Confirmar venta'}
           </Button>
         )}
       </div>
@@ -1396,6 +1484,7 @@ export default function NuevaVentaClient({
         open={modalProductos}
         onClose={() => setModalProductos(false)}
         onAgregar={p => { agregarProducto(p); setModalProductos(false); }}
+        ajustarStock={sustituir ? ajustarStock : undefined}
       />
       <NuevoClienteModal
         open={modalNuevoCliente}

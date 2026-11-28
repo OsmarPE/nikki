@@ -93,6 +93,20 @@ regular sale. `ventas.ultimo_abono` (migration 007) is the date of the latest ab
 MySQL triggers on `abonos` (insert/update/delete), so app code must never write it — any new way of
 creating, editing or deleting abonos keeps it correct automatically.
 
+**Cancelar / cambiar notas** (migration 008, `cancelarVenta` and `procesarVenta({ sustituyeA })` in
+`ventas.ts`): currently only for `credito` ventas, gated by `ventas:editar`. A cancelled venta keeps its row
+with `estado = 'cancelada'` and its stock is returned as `entrada`/`devolucion` movements, with the folio as
+`referencia`. Its abonos are kept: by default the store keeps the anticipo, and the money still counts as
+cobrado. The person cancelling can choose to refund part or all of it. A refund is an `abonos` row with
+`tipo = 'devolucion'` and a negative `monto`, recorded in that person's open caja. Every money query (corte,
+efectivo esperado, dashboard ingresos, export "cobrado") sums `abonos.monto`, so refunds are subtracted
+without special cases. Only cancelled notas can have devoluciones.
+"Cambiar productos" cancels the old nota, then creates the new one (`sustituye_a` / `sustituida_por` link
+them) and moves the old nota's abonos to it with `UPDATE abonos SET venta_id`, all in one transaction. A
+fully paid nota can be changed but not cancelled. Any new query that counts *sales* (vendido, número de
+ventas, piezas, deuda) must filter `estado = 'activa'`. Queries that count *money collected* (abonos, caja)
+must not filter.
+
 **Soft deletes are inconsistent by design, not by accident** — check the actual column before writing
 queries:
 - `productos`: `activo` (TINYINT) flag.
