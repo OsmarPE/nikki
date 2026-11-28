@@ -6,11 +6,22 @@ export interface ProductosFiltros {
   marcas: string[];
   categorias: string[];
   colecciones: string[];
-  soloSinStock: boolean;
+  /** Filtro de stock: con stock (≥1) y/o sin stock (0). Vacío = todos. */
+  stock: FiltroStock[];
   /** Solo productos que nunca han tenido una entrada de inventario. */
   sinEntradas: boolean;
   /** 0-based (en la URL se guarda 1-based como `pagina`). */
   pagina: number;
+}
+
+export const FILTROS_STOCK = ['con', 'sin'] as const;
+export type FiltroStock = (typeof FILTROS_STOCK)[number];
+
+/** ¿El stock cumple alguna de las opciones elegidas? (sin opciones = todos) */
+export function coincideStock(stock: number, filtro: Iterable<FiltroStock>): boolean {
+  const opciones = [...filtro];
+  if (opciones.length === 0) return true;
+  return opciones.some(o => (o === 'con' ? stock >= 1 : stock <= 0));
 }
 
 type RawSearchParams = Record<string, string | string[] | undefined>;
@@ -28,7 +39,9 @@ export function parseProductosFiltros(sp: RawSearchParams): ProductosFiltros {
     marcas:       lista(sp.marca),
     categorias:   lista(sp.categoria),
     colecciones:  lista(sp.coleccion),
-    soloSinStock: sp.sinstock === '1',
+    // `sinstock=1` es el formato anterior del botón "sin stock": equivale a stock=sin.
+    stock:        [...new Set([...lista(sp.stock), ...(sp.sinstock === '1' ? ['sin'] : [])])]
+                    .filter((v): v is FiltroStock => (FILTROS_STOCK as readonly string[]).includes(v)),
     sinEntradas:  sp.sinentradas === '1',
     pagina:       Number.isFinite(pag) && pag > 1 ? pag - 1 : 0,
   };
@@ -40,7 +53,7 @@ export function productosFiltrosQuery(f: ProductosFiltros): string {
   f.marcas.forEach(v => p.append('marca', v));
   f.categorias.forEach(v => p.append('categoria', v));
   f.colecciones.forEach(v => p.append('coleccion', v));
-  if (f.soloSinStock) p.set('sinstock', '1');
+  f.stock.forEach(v => p.append('stock', v));
   if (f.sinEntradas) p.set('sinentradas', '1');
   if (f.pagina > 0) p.set('pagina', String(f.pagina + 1));
   const s = p.toString();

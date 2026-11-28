@@ -15,7 +15,7 @@ import { Text } from '@/components/ui/text';
 import { eliminarProducto } from '@/actions/productos';
 import { formatCurrency, formatDateShort } from '@/lib/utils';
 import { ProductoThumb } from '@/components/ui-custom/producto-thumb';
-import { productosFiltrosQuery, guardarRetornoProductos, type ProductosFiltros } from '@/lib/productos-filtros';
+import { productosFiltrosQuery, guardarRetornoProductos, coincideStock, type ProductosFiltros, type FiltroStock } from '@/lib/productos-filtros';
 import type { Producto, Categoria, Marca, Coleccion } from '@/types';
 
 interface Props {
@@ -90,23 +90,30 @@ function FiltroPanelSection({ title, children, count }: {
   );
 }
 
+const OPCIONES_STOCK: { value: FiltroStock; label: string }[] = [
+  { value: 'con',   label: 'Con stock' },
+  { value: 'sin',   label: 'Sin stock' },
+];
+
 function ProductosFiltroPanel({
   marcas, categorias, colecciones, productos,
-  marcasFiltro, categoriasFiltro, coleccionesFiltro,
-  onMarcasChange, onCategoriasChange, onColeccionesChange, onClose,
+  marcasFiltro, categoriasFiltro, coleccionesFiltro, stockFiltro,
+  onMarcasChange, onCategoriasChange, onColeccionesChange, onStockChange, onClose,
 }: {
   marcas: Marca[]; categorias: Categoria[]; colecciones: Coleccion[]; productos: Producto[];
   marcasFiltro: Set<string>; categoriasFiltro: Set<string>; coleccionesFiltro: Set<string>;
+  stockFiltro: Set<FiltroStock>;
   onMarcasChange: (s: Set<string>) => void; onCategoriasChange: (s: Set<string>) => void;
-  onColeccionesChange: (s: Set<string>) => void; onClose: () => void;
+  onColeccionesChange: (s: Set<string>) => void; onStockChange: (s: Set<FiltroStock>) => void;
+  onClose: () => void;
 }) {
-  function toggle(set: Set<string>, value: string, onChange: (s: Set<string>) => void) {
+  function toggle<T>(set: Set<T>, value: T, onChange: (s: Set<T>) => void) {
     const next = new Set(set);
     if (next.has(value)) next.delete(value); else next.add(value);
     onChange(next);
   }
 
-  const totalActivos = marcasFiltro.size + categoriasFiltro.size + coleccionesFiltro.size;
+  const totalActivos = marcasFiltro.size + categoriasFiltro.size + coleccionesFiltro.size + stockFiltro.size;
 
   function countByField(field: 'marca_nombre' | 'categoria_nombre' | 'coleccion_nombre', value: string) {
     return productos.filter(p => p[field] === value).length;
@@ -118,13 +125,21 @@ function ProductosFiltroPanel({
         <p className="text-xs font-semibold">Filtros</p>
         {totalActivos > 0 && (
           <button type="button"
-            onClick={() => { onMarcasChange(new Set()); onCategoriasChange(new Set()); onColeccionesChange(new Set()); }}
+            onClick={() => { onMarcasChange(new Set()); onCategoriasChange(new Set()); onColeccionesChange(new Set()); onStockChange(new Set()); }}
             className="text-[11px] text-muted-foreground hover:text-foreground transition-colors">
             Limpiar todo
           </button>
         )}
       </div>
-      <div className="py-1.5 space-y-1 max-h-80 overflow-y-auto">
+      <div className="py-1.5 space-y-1 max-h-80 overflow-y-auto overscroll-contain">
+        <FiltroPanelSection title="Stock" count={stockFiltro.size}>
+          {OPCIONES_STOCK.map(o => (
+            <CheckItem key={o.value} label={o.label}
+              count={productos.filter(p => coincideStock(Number(p.stock ?? 0), [o.value])).length}
+              checked={stockFiltro.has(o.value)} onChange={() => toggle(stockFiltro, o.value, onStockChange)} />
+          ))}
+        </FiltroPanelSection>
+        <div className="mx-3 my-1 border-t border-border/40" />
         {marcas.length > 0 && (
           <FiltroPanelSection title="Marca" count={marcasFiltro.size}>
             {marcas.map(m => (
@@ -177,7 +192,7 @@ export default function ProductosClient({ productos, categorias, marcas, colecci
   const [marcasFiltro, setMarcasState] = useState<Set<string>>(() => new Set(filtrosIniciales.marcas));
   const [categoriasFiltro, setCategoriasState] = useState<Set<string>>(() => new Set(filtrosIniciales.categorias));
   const [coleccionesFiltro, setColeccionesState] = useState<Set<string>>(() => new Set(filtrosIniciales.colecciones));
-  const [soloSinStock, setSoloSinStockState] = useState(filtrosIniciales.soloSinStock);
+  const [stockFiltro, setStockState] = useState<Set<FiltroStock>>(() => new Set(filtrosIniciales.stock));
   const [sinEntradas, setSinEntradasState] = useState(filtrosIniciales.sinEntradas);
   const [pagina, setPagina] = useState(filtrosIniciales.pagina);
 
@@ -186,7 +201,14 @@ export default function ProductosClient({ productos, categorias, marcas, colecci
   const setMarcasFiltro      = (v: Set<string>) => { setMarcasState(v);      setPagina(0); };
   const setCategoriasFiltro  = (v: Set<string>) => { setCategoriasState(v);  setPagina(0); };
   const setColeccionesFiltro = (v: Set<string>) => { setColeccionesState(v); setPagina(0); };
-  const setSoloSinStock      = (v: boolean)     => { setSoloSinStockState(v); setPagina(0); };
+  const setStockFiltro       = (v: Set<FiltroStock>) => { setStockState(v); setPagina(0); };
+  // El botón rápido "N sin stock" es la opción "Sin stock" del filtro de Stock.
+  const soloSinStock = stockFiltro.has('sin');
+  const setSoloSinStock = (activo: boolean) => {
+    const next = new Set(stockFiltro);
+    if (activo) next.add('sin'); else next.delete('sin');
+    setStockFiltro(next);
+  };
   const setSinEntradas       = (v: boolean)     => { setSinEntradasState(v); setPagina(0); };
   const [, startTransition] = useTransition();
   const [exportando, setExportando] = useState(false);
@@ -210,8 +232,8 @@ export default function ProductosClient({ productos, categorias, marcas, colecci
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [confirmTarget, setConfirmTarget] = useState<{ id: number; nombre: string } | null>(null);
 
-  const totalFiltrosActivos = marcasFiltro.size + categoriasFiltro.size + coleccionesFiltro.size;
-  const hayFiltros = busqueda || totalFiltrosActivos > 0 || soloSinStock || sinEntradas;
+  const totalFiltrosActivos = marcasFiltro.size + categoriasFiltro.size + coleccionesFiltro.size + stockFiltro.size;
+  const hayFiltros = busqueda || totalFiltrosActivos > 0 || sinEntradas;
 
   // Productos que nunca recibieron piezas (p. ej. se dieron de alta y se olvidó registrar la entrada).
   const sinEntradasCount = useMemo(() =>
@@ -229,10 +251,10 @@ export default function ProductosClient({ productos, categorias, marcas, colecci
     const matchMarca     = marcasFiltro.size === 0     || (p.marca_nombre      != null && marcasFiltro.has(p.marca_nombre));
     const matchCategoria = categoriasFiltro.size === 0 || (p.categoria_nombre  != null && categoriasFiltro.has(p.categoria_nombre));
     const matchColeccion = coleccionesFiltro.size === 0|| (p.coleccion_nombre  != null && coleccionesFiltro.has(p.coleccion_nombre));
-    const matchStock      = !soloSinStock || Number(p.stock ?? 0) <= 0;
+    const matchStock      = coincideStock(Number(p.stock ?? 0), stockFiltro);
     const matchEntradas   = !sinEntradas || !p.ultima_entrada_at;
     return matchBusqueda && matchMarca && matchCategoria && matchColeccion && matchStock && matchEntradas;
-  }), [productos, busqueda, marcasFiltro, categoriasFiltro, coleccionesFiltro, soloSinStock, sinEntradas]);
+  }), [productos, busqueda, marcasFiltro, categoriasFiltro, coleccionesFiltro, stockFiltro, sinEntradas]);
 
   // Si la página guardada ya no existe (p. ej. se eliminaron productos), se ajusta a la última.
   const paginaVisible = Math.min(pagina, Math.max(0, Math.ceil(filtrados.length / PAGE_SIZE) - 1));
@@ -243,13 +265,13 @@ export default function ProductosClient({ productos, categorias, marcas, colecci
       marcas:      [...marcasFiltro],
       categorias:  [...categoriasFiltro],
       colecciones: [...coleccionesFiltro],
-      soloSinStock,
+      stock:       [...stockFiltro],
       sinEntradas,
       pagina:      paginaVisible,
     });
     window.history.replaceState(null, '', `/productos${query}`);
     guardarRetornoProductos(query);
-  }, [busqueda, marcasFiltro, categoriasFiltro, coleccionesFiltro, soloSinStock, sinEntradas, paginaVisible]);
+  }, [busqueda, marcasFiltro, categoriasFiltro, coleccionesFiltro, stockFiltro, sinEntradas, paginaVisible]);
 
   function pedirEliminar(id: number, nombre: string) {
     setConfirmTarget({ id, nombre });
@@ -417,6 +439,8 @@ export default function ProductosClient({ productos, categorias, marcas, colecci
                 onMarcasChange={setMarcasFiltro}
                 onCategoriasChange={setCategoriasFiltro}
                 onColeccionesChange={setColeccionesFiltro}
+                stockFiltro={stockFiltro}
+                onStockChange={setStockFiltro}
                 onClose={() => setFiltroOpen(false)}
               />
             </>
@@ -457,7 +481,7 @@ export default function ProductosClient({ productos, categorias, marcas, colecci
 
         {hayFiltros && (
           <Button variant="outline" size="sm"
-            onClick={() => { setBusqueda(''); setMarcasFiltro(new Set()); setCategoriasFiltro(new Set()); setColeccionesFiltro(new Set()); setSoloSinStock(false); setSinEntradas(false); }}
+            onClick={() => { setBusqueda(''); setMarcasFiltro(new Set()); setCategoriasFiltro(new Set()); setColeccionesFiltro(new Set()); setStockFiltro(new Set()); setSinEntradas(false); }}
             className="h-8 px-2 gap-1.5">
             <X size={13} /> Limpiar
           </Button>
