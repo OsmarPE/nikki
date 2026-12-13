@@ -107,6 +107,21 @@ fully paid nota can be changed but not cancelled. Any new query that counts *sal
 ventas, piezas, deuda) must filter `estado = 'activa'`. Queries that count *money collected* (abonos, caja)
 must not filter.
 
+**Public nota links** (`src/app/nota/[token]/*`, `lib/nota-publica.ts`, `lib/compartir-nota.ts`): the
+"Enviar por WhatsApp" and "Copiar enlace del PDF" buttons in the venta detail page and the wizard's success
+screen share `/nota/<token>`, a mobile page with a PDF button, and `/nota/<token>/pdf`. These links need no
+login: `/nota/` is in the middleware's `PUBLIC_ROUTES`. The token is `<ventaId>-<HMAC(JWT_SECRET)>`, so it
+is not stored in the DB and cannot be guessed by changing the id. Every route under `/nota/` must validate
+it with `ventaIdDeToken`. `/uploads` still requires a session, so the public page loads product photos
+through `/nota/<token>/foto/<productoId>`, which only serves photos of products in that nota. The PDF is
+built by `lib/pdf-nota.ts`, which both `/api/pdf/[id]` (with session) and the public route use.
+
+**Inventory rules**: manual `salida` movements are admin-only. They must use motivo `ajuste` and need a
+written reason in `notas`. This is enforced in `registrarMovimientosBatch`, not just hidden in the UI.
+Vendedores only register entradas. `productos.stock` is never editable through `actualizarProducto`; it
+only changes through movements. Image uploads (`/api/upload`) need `productos:crear` or
+`productos:editar`.
+
 **Soft deletes are inconsistent by design, not by accident** — check the actual column before writing
 queries:
 - `productos`: `activo` (TINYINT) flag.

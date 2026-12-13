@@ -44,6 +44,18 @@ export async function registrarMovimientosBatch(data: {
   if (!session || !tienePermiso(session, 'inventario', 'crear')) return { error: 'Sin permiso.' };
   if (data.lineas.length === 0) return { error: 'Agrega al menos un producto.' };
   if (data.lineas.some(l => l.cantidad <= 0)) return { error: 'La cantidad debe ser mayor a 0.' };
+  if (data.lineas.some(l => !['entrada', 'salida'].includes(l.tipo) || !['compra', 'devolucion', 'ajuste'].includes(l.motivo))) {
+    return { error: 'Tipo o motivo de movimiento inválido.' };
+  }
+  // Una salida manual baja piezas sin venta de por medio: solo la registra un admin,
+  // siempre como "ajuste" y con el motivo escrito en Notas (queda a la vista en la lista).
+  if (data.lineas.some(l => l.tipo === 'salida')) {
+    if (session.rol !== 'admin') return { error: 'Solo un administrador puede registrar salidas de inventario.' };
+    if (data.lineas.some(l => l.tipo === 'salida' && l.motivo !== 'ajuste')) {
+      return { error: 'Las salidas manuales solo pueden ser por ajuste.' };
+    }
+    if ((data.notas?.trim().length ?? 0) < 3) return { error: 'Escribe en Notas el motivo de la salida.' };
+  }
   // Toda compra llega con nota del proveedor: su folio es obligatorio.
   const referencia = data.referencia?.trim() || null;
   if (!referencia && data.lineas.some(l => l.tipo === 'entrada' && l.motivo === 'compra')) {

@@ -10,6 +10,7 @@ import type { RowDataPacket, ResultSetHeader, PoolConnection } from 'mysql2/prom
 import type { Venta, Producto, Abono, Cliente } from '@/types';
 import { validarOpciones, type ExportVentasOpciones } from '@/lib/export-ventas';
 import { randomBytes } from 'crypto';
+import { tokenNota } from '@/lib/nota-publica';
 
 // FIX: usa crypto.randomBytes en vez de Math.random para evitar colisiones de folio
 function generarFolio(): string {
@@ -239,7 +240,7 @@ export async function procesarVenta(input: {
       revalidatePath('/productos');
       revalidatePath('/inventario');
     }
-    return { success: true, ventaId, folio, folioSustituido: notaVieja?.folio ?? null };
+    return { success: true, ventaId, folio, folioSustituido: notaVieja?.folio ?? null, tokenNota: tokenNota(ventaId) };
   } catch (e) {
     await conn.rollback();
     console.error(e);
@@ -587,7 +588,7 @@ export async function getAbonosRecientes(): Promise<AbonoListado[]> {
 
 export async function getVentaDetalle(ventaId: number): Promise<Venta | null> {
   const [ventaRows] = await pool.query<RowDataPacket[]>(`
-    SELECT v.*, c.nombre AS cliente_nombre, u.nombre AS usuario_nombre,
+    SELECT v.*, c.nombre AS cliente_nombre, c.telefono AS cliente_telefono, u.nombre AS usuario_nombre,
            COALESCE((SELECT SUM(a.monto) FROM abonos a WHERE a.venta_id = v.id), 0) AS abonado,
            uc.nombre AS cancelada_por_nombre,
            vn.folio  AS sustituida_por_folio,
@@ -609,7 +610,8 @@ export async function getVentaDetalle(ventaId: number): Promise<Venta | null> {
   const [detallesRows] = await pool.query<RowDataPacket[]>(`
     SELECT dv.*,
            COALESCE(p.nombre, '[Producto eliminado]') AS producto_nombre,
-           COALESCE(p.sku, '—')                       AS producto_sku
+           COALESCE(p.sku, '—')                       AS producto_sku,
+           p.imagen_url                               AS producto_imagen_url
     FROM detalles_ventas dv
     LEFT JOIN productos p ON p.id = dv.producto_id
     WHERE dv.venta_id = ?

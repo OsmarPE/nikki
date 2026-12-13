@@ -7,9 +7,11 @@ import { tienePermiso } from '@/lib/permisos';
 import type { RowDataPacket, ResultSetHeader } from 'mysql2';
 import type { Producto } from '@/types';
 
+// Columnas que se pueden editar. El stock NO está aquí a propósito: solo cambia con
+// movimientos de inventario (ventas, entradas, salidas), que dejan registro de quién y por qué.
 const COLUMNAS_PRODUCTO = new Set([
   'sku', 'nombre', 'precio', 'precio_descuento',
-  'descripcion', 'imagen_url', 'categoria_id', 'marca_id', 'coleccion_id', 'stock',
+  'descripcion', 'imagen_url', 'categoria_id', 'marca_id', 'coleccion_id',
 ]);
 
 export async function getProductos(): Promise<Producto[]> {

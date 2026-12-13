@@ -17,6 +17,7 @@ import { FormField } from '@/components/ui/form-field';
 import { Textarea } from '@/components/ui/textarea';
 import { cn, formatCurrency, formatDateLong, formatDateShort, formatTime } from '@/lib/utils';
 import { registrarAbono, cancelarVenta } from '@/actions/ventas';
+import { CompartirNota } from '@/components/ui-custom/compartir-nota';
 import { getSesionAbierta, abrirCaja } from '@/actions/caja';
 import { zodResolver, abonoSchema, type AbonoFormValues } from '@/lib/validations';
 import type { Venta } from '@/types';
@@ -372,8 +373,10 @@ function CancelarNotaModal({
 }
 
 // ─── Vista principal ──────────────────────────────────────────────────────────
-export default function VentaDetalleView({ venta, puedeAbonar, puedeEditar, cajaAbierta }: {
+export default function VentaDetalleView({ venta, puedeAbonar, puedeEditar, cajaAbierta, tokenPublico }: {
   venta: Venta;
+  /** Token del enlace público de la nota (/nota/<token>) para mandarla por WhatsApp. */
+  tokenPublico: string;
   puedeAbonar: boolean;
   /** Ventas › Editar: cancelar la nota o cambiarle los productos (solo apartados). */
   puedeEditar: boolean;
@@ -442,6 +445,14 @@ export default function VentaDetalleView({ venta, puedeAbonar, puedeEditar, caja
               <Ban size={14} />
               Cancelar nota
             </Button>
+          )}
+          {!cancelada && (
+            <CompartirNota
+              token={tokenPublico}
+              clienteNombre={venta.cliente_nombre}
+              telefono={venta.cliente_telefono}
+              esApartado={esCredito}
+            />
           )}
           <Button
             onClick={() => window.open(`/api/pdf/${venta.id}`, '_blank')}

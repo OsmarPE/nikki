@@ -124,12 +124,16 @@ interface LineaMovimiento {
 }
 
 // ─── Fila editable de una línea del lote ──────────────────────────────────────
+const MOTIVOS_ENTRADA = { compra: 'Compra', devolucion: 'Devolución', ajuste: 'Ajuste' } as const;
+const MOTIVOS_SALIDA  = { ajuste: 'Ajuste' } as const;
+
 function LineaRow({
-  linea, onChange, onRemove,
+  linea, onChange, onRemove, puedeSalidas,
 }: {
   linea: LineaMovimiento;
   onChange: (patch: Partial<LineaMovimiento>) => void;
   onRemove: () => void;
+  puedeSalidas: boolean;
 }) {
   const stock = Number(linea.producto.stock ?? 0);
   return (
@@ -149,12 +153,13 @@ function LineaRow({
         </div>
       </div>
 
+      {puedeSalidas && (
       <div className="inline-flex rounded-lg border border-border bg-muted/30 p-0.5 shrink-0">
         {(['entrada', 'salida'] as const).map(t => (
           <button
             key={t}
             type="button"
-            onClick={() => onChange({ tipo: t })}
+            onClick={() => onChange(t === 'salida' ? { tipo: t, motivo: 'ajuste' } : { tipo: t })}
             aria-label={t}
             className={cn(
               'inline-flex items-center justify-center rounded-md h-7 w-7 transition-all',
@@ -167,17 +172,18 @@ function LineaRow({
           </button>
         ))}
       </div>
+      )}
 
       <Select
-        items={{ compra: 'Compra', devolucion: 'Devolución', ajuste: 'Ajuste' }}
+        items={linea.tipo === 'salida' ? MOTIVOS_SALIDA : MOTIVOS_ENTRADA}
         value={linea.motivo}
         onValueChange={v => onChange({ motivo: v as LineaMovimiento['motivo'] })}
       >
         <SelectTrigger className="h-8 w-28 text-xs shrink-0"><SelectValue /></SelectTrigger>
         <SelectContent>
-          <SelectItem value="compra">Compra</SelectItem>
-          <SelectItem value="devolucion">Devolución</SelectItem>
-          <SelectItem value="ajuste">Ajuste</SelectItem>
+          {Object.entries(linea.tipo === 'salida' ? MOTIVOS_SALIDA : MOTIVOS_ENTRADA).map(([value, label]) => (
+            <SelectItem key={value} value={value}>{label}</SelectItem>
+          ))}
         </SelectContent>
       </Select>
 
@@ -204,12 +210,14 @@ function LineaRow({
 }
 
 function MovimientosBatchForm({
-  productos, onSubmit, pending, onCancel,
+  productos, onSubmit, pending, onCancel, puedeSalidas,
 }: {
   productos: Producto[];
   onSubmit: (data: { lineas: MovimientoBatchLinea[]; referencia?: string; notas?: string }) => void;
   pending: boolean;
   onCancel: () => void;
+  /** Solo administradores registran salidas manuales (ver actions/inventario.ts). */
+  puedeSalidas: boolean;
 }) {
   const [lineas, setLineas] = useState<LineaMovimiento[]>([]);
   const [tipoDefault, setTipoDefault] = useState<'entrada' | 'salida'>('entrada');
@@ -219,6 +227,8 @@ function MovimientosBatchForm({
   const [error, setError] = useState<string | null>(null);
   // Toda compra llega con nota del proveedor: si el lote tiene entradas por compra, el folio es obligatorio.
   const requiereFolio = lineas.some(l => l.tipo === 'entrada' && l.motivo === 'compra');
+  // Toda salida manual lleva su motivo escrito: queda a la vista en la lista de movimientos.
+  const haySalidas = lineas.some(l => l.tipo === 'salida');
   const [ultimoFolio] = useState(leerUltimoFolio);
 
   function agregarProducto(p: Producto) {
@@ -243,7 +253,12 @@ function MovimientosBatchForm({
   }
 
   function aplicarATodas() {
-    setLineas(prev => prev.map(l => ({ ...l, tipo: tipoDefault, motivo: motivoDefault })));
+    setLineas(prev => prev.map(l => ({ ...l, tipo: tipoDefault, motivo: tipoDefault === 'salida' ? 'ajuste' : motivoDefault })));
+  }
+
+  function cambiarTipoDefault(t: 'entrada' | 'salida') {
+    setTipoDefault(t);
+    if (t === 'salida') setMotivoDefault('ajuste');
   }
 
   function handleFormSubmit() {
@@ -259,6 +274,10 @@ function MovimientosBatchForm({
     };
     if (requiereFolio && !referencia.trim()) {
       setError('El folio de la nota es obligatorio en las entradas por compra.');
+      return;
+    }
+    if (haySalidas && notas.trim().length < 3) {
+      setError('Escribe en Notas el motivo de la salida.');
       return;
     }
     const parsed = movimientosBatchSchema.safeParse(payload);
@@ -280,13 +299,14 @@ function MovimientosBatchForm({
         {lineas.length > 0 && (
           <>
             <div className="flex items-end gap-3 rounded-lg border border-dashed border-border px-3 py-2.5">
+              {puedeSalidas && (
               <Campo label="Tipo por defecto">
                 <div className="inline-flex rounded-lg border border-border bg-muted/30 p-0.5">
                   {(['entrada', 'salida'] as const).map(t => (
                     <button
                       key={t}
                       type="button"
-                      onClick={() => setTipoDefault(t)}
+                      onClick={() => cambiarTipoDefault(t)}
                       className={cn(
                         'inline-flex items-center justify-center gap-1.5 rounded-md h-8 px-2.5 text-xs font-semibold transition-all',
                         tipoDefault === t
@@ -300,18 +320,19 @@ function MovimientosBatchForm({
                   ))}
                 </div>
               </Campo>
+              )}
 
               <Campo label="Motivo por defecto">
                 <Select
-                  items={{ compra: 'Compra', devolucion: 'Devolución', ajuste: 'Ajuste' }}
+                  items={tipoDefault === 'salida' ? MOTIVOS_SALIDA : MOTIVOS_ENTRADA}
                   value={motivoDefault}
                   onValueChange={v => setMotivoDefault(v as typeof motivoDefault)}
                 >
                   <SelectTrigger className="h-8 w-32 text-xs"><SelectValue /></SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="compra">Compra</SelectItem>
-                    <SelectItem value="devolucion">Devolución</SelectItem>
-                    <SelectItem value="ajuste">Ajuste</SelectItem>
+                    {Object.entries(tipoDefault === 'salida' ? MOTIVOS_SALIDA : MOTIVOS_ENTRADA).map(([value, label]) => (
+                      <SelectItem key={value} value={value}>{label}</SelectItem>
+                    ))}
                   </SelectContent>
                 </Select>
               </Campo>
@@ -328,6 +349,7 @@ function MovimientosBatchForm({
                   linea={l}
                   onChange={patch => actualizarLinea(l.producto.id, patch)}
                   onRemove={() => eliminarLinea(l.producto.id)}
+                  puedeSalidas={puedeSalidas}
                 />
               ))}
             </div>
@@ -353,10 +375,10 @@ function MovimientosBatchForm({
                 )}
               </div>
               <TextareaField
-                label="Notas"
-                hint="opcional, aplica a todo el lote"
+                label={haySalidas ? 'Motivo de la salida' : 'Notas'}
+                hint={haySalidas ? 'obligatorio: por qué salen estas piezas' : 'opcional, aplica a todo el lote'}
                 rows={1}
-                placeholder="Observaciones adicionales…"
+                placeholder={haySalidas ? 'Ej. Pieza dañada, premio de rifa…' : 'Observaciones adicionales…'}
                 value={notas}
                 onChange={e => setNotas(e.target.value)}
               />
@@ -391,7 +413,7 @@ function MovimientosBatchForm({
 
 export default function InventarioClient({
   movimientos: initial, productos, permisos,
-}: { movimientos: MovimientoInventario[]; productos: Producto[]; permisos: { eliminar: boolean } }) {
+}: { movimientos: MovimientoInventario[]; productos: Producto[]; permisos: { eliminar: boolean; salidas: boolean } }) {
   const [modal, setModal] = useState(false);
   const [busqueda, setBusqueda] = useState('');
   const [pending, startTransition] = useTransition();
@@ -446,7 +468,17 @@ export default function InventarioClient({
     },
     { accessorKey: 'cantidad', header: 'Cantidad', cell: ({ row }) => <span className="font-semibold font-mono">{row.original.cantidad}</span> },
     { accessorKey: 'usuario_nombre', header: 'Usuario', cell: ({ row }) => <span className="text-muted-foreground text-sm">{row.original.usuario_nombre}</span> },
-    { accessorKey: 'referencia', header: 'Referencia', cell: ({ row }) => <span className="font-mono text-xs text-muted-foreground">{row.original.referencia ?? '—'}</span> },
+    {
+      accessorKey: 'referencia', header: 'Referencia / notas',
+      cell: ({ row }) => (
+        <div className="max-w-56">
+          <span className="font-mono text-xs text-muted-foreground">{row.original.referencia ?? '—'}</span>
+          {row.original.notas && (
+            <p className="text-xs text-muted-foreground truncate" title={row.original.notas}>{row.original.notas}</p>
+          )}
+        </div>
+      ),
+    },
     { accessorKey: 'creado_at', header: 'Fecha', cell: ({ row }) => <span className="text-muted-foreground text-sm tabular-nums">{formatDateTime(row.original.creado_at)}</span> },
     ...(permisos.eliminar ? [{
       id: 'actions', header: '',
@@ -526,6 +558,7 @@ export default function InventarioClient({
                   onSubmit={handleSubmit}
                   pending={pending}
                   onCancel={() => setModal(false)}
+                  puedeSalidas={permisos.salidas}
                 />
               </div>
             )}

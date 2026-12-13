@@ -14,7 +14,11 @@ export default async function InventarioPage() {
     <InventarioClient
       movimientos={movimientos}
       productos={productos}
-      permisos={{ eliminar: tienePermiso(session, 'inventario', 'eliminar') }}
+      permisos={{
+        eliminar: tienePermiso(session, 'inventario', 'eliminar'),
+        // Salidas manuales (bajar piezas sin venta): solo administradores.
+        salidas: session?.rol === 'admin',
+      }}
     />
   );
 }

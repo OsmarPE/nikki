@@ -6,7 +6,9 @@ const secret = new TextEncoder().encode(
   process.env.JWT_SECRET ?? 'fallback-secret-solo-para-desarrollo'
 );
 
-const PUBLIC_ROUTES = ['/login'];
+// /nota/<token>: página, PDF y fotos de una nota que se le comparte a la clienta por
+// WhatsApp. No pide sesión; cada ruta valida el token firmado (lib/nota-publica.ts).
+const PUBLIC_ROUTES = ['/login', '/nota/'];
 
 // Rutas del panel admin que corresponden a un módulo con permisos granulares
 // (ver actions/usuarios.ts + lib/permisos.ts). El admin siempre tiene acceso

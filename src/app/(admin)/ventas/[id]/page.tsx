@@ -3,6 +3,7 @@ import { getVentaDetalle } from '@/actions/ventas';
 import { getSession } from '@/lib/auth';
 import { tienePermiso } from '@/lib/permisos';
 import { getSesionAbierta } from '@/actions/caja';
+import { tokenNota } from '@/lib/nota-publica';
 import VentaDetalleView from './venta-detalle-view';
 
 interface Props {
@@ -34,6 +35,7 @@ export default async function VentaDetallePage({ params }: Props) {
       venta={venta}
       puedeAbonar={tienePermiso(session, 'ventas', 'crear')}
       puedeEditar={tienePermiso(session, 'ventas', 'editar')}
+      tokenPublico={tokenNota(venta.id)}
       cajaAbierta={sesionCaja !== null}
     />
   );

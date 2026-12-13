@@ -25,6 +25,7 @@ import { tienePunteroFino } from '@/lib/dispositivo';
 import { formatCurrency } from '@/lib/utils';
 import { calcularCarrito, calcularCandidatosDescuento } from '@/lib/promocion';
 import { procesarVenta, type NotaParaSustituir } from '@/actions/ventas';
+import { CompartirNota } from '@/components/ui-custom/compartir-nota';
 import { crearCliente } from '@/actions/clientes';
 import { listarProductosPOS } from '@/actions/productos';
 import { zodResolver, clienteSchema, type ClienteFormValues } from '@/lib/validations';
@@ -39,6 +40,8 @@ interface VentaExitosa {
   ventaId: number; folio: string; tipoVenta: TipoVenta; saldoPendiente: number;
   /** Folio de la nota que esta reemplazó (cambio de productos). */
   folioSustituido: string | null;
+  /** Token del enlace público de la nota, para mandarla por WhatsApp. */
+  tokenNota: string;
 }
 
 const OPCIONES_DESCUENTO_GLOBAL = [10, 20, 30] as const;
@@ -795,7 +798,7 @@ function PasoConfirmar({
 
 // ─── Pantalla de éxito ─────────────────────────────────────────────────────────
 function PantallaExito({
-  folio, ventaId, carrito, cliente, tipoVenta, metodo, saldoPendiente, onNueva, folioSustituido = null, onVerNota,
+  folio, ventaId, carrito, cliente, tipoVenta, metodo, saldoPendiente, onNueva, folioSustituido = null, onVerNota, tokenNota,
 }: {
   folio: string;
   ventaId: number;
@@ -807,6 +810,7 @@ function PantallaExito({
   onNueva: () => void;
   folioSustituido?: string | null;
   onVerNota?: () => void;
+  tokenNota: string;
 }) {
   const metodoInfo = METODOS.find(m => m.value === metodo)!;
   return (
@@ -894,6 +898,16 @@ function PantallaExito({
           )}
         </div>
       </div>
+
+      {/* Mandarle la nota a la clienta */}
+      <CompartirNota
+        token={tokenNota}
+        clienteNombre={cliente?.nombre}
+        telefono={cliente?.telefono}
+        esApartado={tipoVenta === 'credito'}
+        className="flex-col sm:flex-row [&>button]:w-full sm:[&>button]:w-auto sm:[&>button]:flex-1"
+        botonClassName="h-10"
+      />
 
       {/* Acciones */}
       <div className="flex flex-col sm:flex-row gap-2.5">
@@ -1305,7 +1319,10 @@ export default function NuevaVentaClient({
       if (r?.error) { toast.error(r.error); return; }
       const saldoPendiente = tipoVenta === 'credito'
         ? Math.max(0, carrito.total - abonadoPrevio - (abonoInicial?.monto ?? 0)) : 0;
-      setExitosa({ ventaId: r.ventaId!, folio: r.folio!, tipoVenta, saldoPendiente, folioSustituido: r.folioSustituido ?? null });
+      setExitosa({
+        ventaId: r.ventaId!, folio: r.folio!, tipoVenta, saldoPendiente,
+        folioSustituido: r.folioSustituido ?? null, tokenNota: r.tokenNota!,
+      });
     });
   }
 
@@ -1347,6 +1364,7 @@ export default function NuevaVentaClient({
           onNueva={nuevaVenta}
           folioSustituido={exitosa.folioSustituido}
           onVerNota={() => router.push(`/ventas/${exitosa.ventaId}`)}
+          tokenNota={exitosa.tokenNota}
         />
       </div>
     );

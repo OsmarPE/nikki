@@ -113,6 +113,7 @@ export interface Venta {
   cliente_nombre?: string;
   usuario_nombre?: string;
   // solo en getVentaDetalle
+  cliente_telefono?: string | null;
   cancelada_por_nombre?: string | null;
   sustituida_por_folio?: string | null;
   sustituye_a_folio?: string | null;
@@ -147,6 +148,8 @@ export interface DetalleVenta {
   subtotal: number;
   producto_nombre?: string;
   producto_sku?: string;
+  /** Foto del producto (solo en getVentaDetalle). */
+  producto_imagen_url?: string | null;
 }
 
 // ---- POS carrito ----

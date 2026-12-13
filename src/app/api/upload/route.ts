@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSession } from '@/lib/auth';
+import { tienePermiso } from '@/lib/permisos';
 import { writeFile, mkdir } from 'fs/promises';
 import { join } from 'path';
 import { randomBytes } from 'crypto';
@@ -15,7 +16,10 @@ export async function POST(request: NextRequest) {
   // Auth
   const session = await getSession();
   if (!session) return NextResponse.json({ error: 'No autorizado.' }, { status: 401 });
-  if (session.rol !== 'admin') return NextResponse.json({ error: 'Sin permiso.' }, { status: 403 });
+  // Las imágenes son fotos de productos: puede subirlas quien puede crear o editar productos.
+  if (!tienePermiso(session, 'productos', 'crear') && !tienePermiso(session, 'productos', 'editar')) {
+    return NextResponse.json({ error: 'Sin permiso para subir imágenes.' }, { status: 403 });
+  }
 
   const formData = await request.formData();
   const file = formData.get('file') as File | null;
