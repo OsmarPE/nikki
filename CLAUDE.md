@@ -102,6 +102,13 @@ Compare money with `centavos()`, never with raw decimals.
 included automatically. `borrarDatosNegocio` uses a fixed list (`TABLAS_NEGOCIO`): add any new business table
 there, because the wipe restarts ids and leftover rows would attach to new ones.
 
+**Claves de operación y bloqueo de caja** (migration 009, `lib/clave-operacion.ts`): the browser generates one
+`clave` per venta or abono and repeats it on every retry. The server stores it in a unique column and, if it
+already exists, returns the saved row instead of inserting again. When the outcome is unknown (lost response, or
+`incierto`), keep the same key and let the user retry; only use a new key after a definite success. Anything that
+moves money in a caja calls `bloquearCaja` first, inside its transaction (lock order: caja → venta → productos).
+`cerrarCaja` locks the same row, so no sale can be left out of a corte.
+
 **Ventas a crédito / abonos** (`database/migrations/006_ventas_abonos.sql`, `src/actions/ventas.ts`): a venta
 has `tipo_venta` (`contado` | `credito`); a `credito` sale can be created with no initial payment, so
 `ventas.metodo_pago` is nullable — each partial payment lives in its own `abonos` row with its own

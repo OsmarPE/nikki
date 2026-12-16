@@ -9,7 +9,7 @@ import {
   Search, Plus, Minus, Trash2, X,
   CheckCircle2, ArrowLeft, ArrowRight,
   Banknote, ArrowRightLeft, FileDown, Package,
-  UserPlus, Calculator, Replace,
+  UserPlus, Calculator, Replace, TriangleAlert,
 } from 'lucide-react';
 import { z } from 'zod';
 import { Button } from '@/components/ui/button';
@@ -23,6 +23,7 @@ import { PaginationControls } from '@/components/ui/pagination-controls';
 import { cn } from '@/lib/utils';
 import { tienePunteroFino } from '@/lib/dispositivo';
 import { formatCurrency } from '@/lib/utils';
+import { nuevaClaveOperacion } from '@/lib/clave-operacion';
 import { calcularCarrito, calcularCandidatosDescuento } from '@/lib/promocion';
 import { procesarVenta, type NotaParaSustituir } from '@/actions/ventas';
 import { CompartirNota } from '@/components/ui-custom/compartir-nota';
@@ -1218,6 +1219,10 @@ export default function NuevaVentaClient({
   const [abonoInicialMetodo, setAbonoInicialMetodo] = useState<MetodoPago>('efectivo');
   const [exitosa, setExitosa]     = useState<VentaExitosa | null>(null);
   const [pending, startTransition] = useTransition();
+  // Clave de esta venta: se repite en cada reintento para no registrarla dos veces.
+  const [clave, setClave] = useState(nuevaClaveOperacion);
+  // Se perdió la respuesta: no se sabe si quedó guardada. Mientras tanto no se puede editar.
+  const [incierta, setIncierta] = useState(false);
 
   // Buscador de productos (modal)
   const [modalProductos, setModalProductos] = useState(false);
@@ -1306,6 +1311,7 @@ export default function NuevaVentaClient({
       : null;
     startTransition(async () => {
       const r = await procesarVenta({
+        clave,
         lineas: lineas.map(l => ({ producto_id: l.producto.id, cantidad: l.cantidad })),
         totalEsperado:  carrito.total,
         tipo_venta:     tipoVenta,
@@ -1316,8 +1322,10 @@ export default function NuevaVentaClient({
         descuentoGlobalPorcentaje: descuentoGlobalPct,
         abonoInicial,
         sustituyeA: sustituir?.id ?? null,
-      });
-      if (r.error) {
+      }).catch(() => null);
+      if (!r || r.incierto) { setIncierta(true); return; }
+      setIncierta(false);
+      if (r.error !== undefined) {
         toast.error(r.error);
         // Cambió un precio a media captura: el resumen se actualiza para revisarlo antes de cobrar.
         if (r.preciosActuales) {
@@ -1330,14 +1338,15 @@ export default function NuevaVentaClient({
       const saldoPendiente = tipoVenta === 'credito'
         ? Math.max(0, carrito.total - abonadoPrevio - (abonoInicial?.monto ?? 0)) : 0;
       setExitosa({
-        ventaId: r.ventaId!, folio: r.folio!, tipoVenta, saldoPendiente,
-        folioSustituido: r.folioSustituido ?? null, tokenNota: r.tokenNota!,
+        ventaId: r.ventaId, folio: r.folio, tipoVenta, saldoPendiente,
+        folioSustituido: r.folioSustituido, tokenNota: r.tokenNota,
       });
     });
   }
 
   // ── Reset ──────────────────────────────────────────────────────────────────
   function nuevaVenta() {
+    setClave(nuevaClaveOperacion());
     setPaso(1);
     setLineas([]);
     setProductosConDescuento(new Set());
@@ -1479,9 +1488,22 @@ export default function NuevaVentaClient({
         )}
       </div>
 
+      {incierta && (
+        <div role="alert" className="flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-amber-800">
+          <TriangleAlert size={16} className="shrink-0 mt-0.5" />
+          <div className="text-sm space-y-0.5">
+            <p className="font-medium">No sabemos si la venta se guardó: se perdió la conexión.</p>
+            <p className="text-xs">
+              Presiona <b>Reintentar</b>. Si ya se había guardado, no se duplica. No recargues ni captures la venta
+              otra vez; si sigue fallando, búscala primero en Ventas.
+            </p>
+          </div>
+        </div>
+      )}
+
       {/* Navegación */}
       <div className="flex items-center justify-between border-t border-border pt-4">
-        <Button variant="outline" onClick={() => setPaso(p => p - 1)} disabled={paso === 1}>
+        <Button variant="outline" onClick={() => setPaso(p => p - 1)} disabled={paso === 1 || pending || incierta}>
           <ArrowLeft size={13} />
           Anterior
         </Button>
@@ -1502,7 +1524,7 @@ export default function NuevaVentaClient({
           </Button>
         ) : (
           <Button variant="default" onClick={confirmar} disabled={pending || lineas.length === 0 || faltaParaAbonado > 0}>
-            {pending ? 'Procesando…' : sustituir ? 'Confirmar cambio' : 'Confirmar venta'}
+            {pending ? 'Procesando…' : incierta ? 'Reintentar' : sustituir ? 'Confirmar cambio' : 'Confirmar venta'}
           </Button>
         )}
       </div>

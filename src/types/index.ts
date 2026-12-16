@@ -108,6 +108,8 @@ export interface Venta {
   descuento_monto: number;
   metodo_pago: 'efectivo' | 'transferencia' | 'tarjeta' | null;
   creado_at: string;
+  /** Migración 009: evita duplicar la venta si se reintenta (ver lib/clave-operacion.ts). */
+  clave_operacion: string | null;
   /** Fecha del abono más reciente (migración 007, la mantienen triggers en `abonos`); null sin abonos. */
   ultimo_abono: string | null;
   cliente_nombre?: string;
@@ -135,6 +137,7 @@ export interface Abono {
   usuario_id: number;
   sesion_caja_id: number;
   creado_at: string;
+  clave_operacion: string | null;
   usuario_nombre?: string;
 }
 

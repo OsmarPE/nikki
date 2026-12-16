@@ -4,6 +4,7 @@ import { revalidatePath } from 'next/cache';
 import pool from '@/lib/db';
 import { getSession } from '@/lib/auth';
 import { tienePermiso } from '@/lib/permisos';
+import { centavos, formatCurrency } from '@/lib/utils';
 import type { RowDataPacket, ResultSetHeader } from 'mysql2';
 import type { SesionCaja } from '@/types';
 
@@ -78,60 +79,103 @@ export async function getSesionAbiertaDetalle(): Promise<SesionCajaDetalle | nul
 export async function abrirCaja(saldoInicial: number) {
   const session = await getSession();
   if (!session) return { error: 'Sin sesión.' };
-  if (saldoInicial < 0) return { error: 'El saldo inicial no puede ser negativo.' };
+  if (!Number.isFinite(saldoInicial) || saldoInicial < 0) return { error: 'El saldo inicial no puede ser negativo.' };
 
-  const existente = await getSesionAbierta();
-  if (existente) return { error: 'Ya tienes una caja abierta.' };
-
-  const [result] = await pool.query<ResultSetHeader>(
-    `INSERT INTO sesiones_caja (usuario_id, saldo_inicial, saldo_final_esperado, estado)
-     VALUES (?, ?, ?, 'abierta')`,
-    [session.sub, saldoInicial, saldoInicial]
-  );
-  revalidatePath('/caja');
-  revalidatePath('/ventas/nueva');
-  return { success: true, id: result.insertId };
+  const conn = await pool.getConnection();
+  try {
+    await conn.beginTransaction();
+    // Bloquea al usuario: con dos pestañas o un doble clic, la segunda espera y ve la caja ya abierta.
+    await conn.query(`SELECT id FROM usuarios WHERE id = ? FOR UPDATE`, [session.sub]);
+    const [abiertas] = await conn.query<RowDataPacket[]>(
+      `SELECT id FROM sesiones_caja WHERE usuario_id = ? AND estado = 'abierta' LIMIT 1`, [session.sub]
+    );
+    if (abiertas[0]) {
+      await conn.rollback();
+      return { error: 'Ya tienes una caja abierta.', yaAbierta: true };
+    }
+    const [result] = await conn.query<ResultSetHeader>(
+      `INSERT INTO sesiones_caja (usuario_id, saldo_inicial, saldo_final_esperado, estado)
+       VALUES (?, ?, ?, 'abierta')`,
+      [session.sub, saldoInicial, saldoInicial]
+    );
+    await conn.commit();
+    revalidatePath('/caja');
+    revalidatePath('/ventas/nueva');
+    return { success: true, id: result.insertId };
+  } catch (e) {
+    await conn.rollback().catch(() => {});
+    console.error(e);
+    return { error: 'Error al abrir la caja. Vuelve a intentarlo.' };
+  } finally {
+    conn.release();
+  }
 }
 
 // ─── Cerrar caja ──────────────────────────────────────────────────────────────
 export async function cerrarCaja(sesionId: number, saldoDeclarado: number) {
   const session = await getSession();
   if (!session) return { error: 'Sin sesión.' };
+  if (!Number.isFinite(saldoDeclarado) || saldoDeclarado < 0) return { error: 'Escribe el efectivo que tienes en caja.' };
 
-  const [rows] = await pool.query<RowDataPacket[]>(
-    `SELECT * FROM sesiones_caja WHERE id = ? AND usuario_id = ? AND estado = 'abierta'`,
-    [sesionId, session.sub]
-  );
-  const sesion = rows[0] as SesionCaja;
-  if (!sesion) return { error: 'Sesión no encontrada.' };
+  const conn = await pool.getConnection();
+  try {
+    await conn.beginTransaction();
+    // Las ventas, abonos y devoluciones bloquean esta misma fila (bloquearCaja en ventas.ts): el
+    // corte espera a las que van a medias y las siguientes ya encuentran la caja cerrada.
+    const [rows] = await conn.query<RowDataPacket[]>(
+      `SELECT * FROM sesiones_caja WHERE id = ? AND usuario_id = ? FOR UPDATE`,
+      [sesionId, session.sub]
+    );
+    const sesion = rows[0] as SesionCaja | undefined;
+    if (!sesion) {
+      await conn.rollback();
+      return { error: 'Sesión no encontrada.' };
+    }
+    if (sesion.estado === 'cerrada') {
+      await conn.rollback();
+      // Reintento tras perder la respuesta: se regresa el mismo corte.
+      if (centavos(Number(sesion.saldo_final_declarado)) === centavos(saldoDeclarado)) {
+        return { success: true, esperado: Number(sesion.saldo_final_esperado), diferencia: Number(sesion.diferencia) };
+      }
+      return { error: `Esta caja ya se cerró con ${formatCurrency(Number(sesion.saldo_final_declarado))} declarados.` };
+    }
 
-  const [ventasRows] = await pool.query<RowDataPacket[]>(
-    `SELECT COALESCE(SUM(total), 0) AS total_efectivo
-     FROM ventas WHERE sesion_caja_id = ? AND metodo_pago = 'efectivo'`,
-    [sesionId]
-  );
-  // Los abonos en efectivo cobrados durante esta sesión también cuentan como
-  // efectivo esperado — una venta a crédito no aporta su total aquí (su
-  // metodo_pago es NULL), solo lo que realmente se cobró vía abonos.
-  const [abonosRows] = await pool.query<RowDataPacket[]>(
-    `SELECT COALESCE(SUM(monto), 0) AS total_efectivo
-     FROM abonos WHERE sesion_caja_id = ? AND metodo_pago = 'efectivo'`,
-    [sesionId]
-  );
-  const totalEfectivo = Number(ventasRows[0]?.total_efectivo ?? 0) + Number(abonosRows[0]?.total_efectivo ?? 0);
-  const esperado   = Number(sesion.saldo_inicial) + totalEfectivo;
-  const diferencia = saldoDeclarado - esperado;
+    const [ventasRows] = await conn.query<RowDataPacket[]>(
+      `SELECT COALESCE(SUM(total), 0) AS total_efectivo
+       FROM ventas WHERE sesion_caja_id = ? AND metodo_pago = 'efectivo'`,
+      [sesionId]
+    );
+    // Los abonos en efectivo cobrados durante esta sesión también cuentan como
+    // efectivo esperado — una venta a crédito no aporta su total aquí (su
+    // metodo_pago es NULL), solo lo que realmente se cobró vía abonos.
+    const [abonosRows] = await conn.query<RowDataPacket[]>(
+      `SELECT COALESCE(SUM(monto), 0) AS total_efectivo
+       FROM abonos WHERE sesion_caja_id = ? AND metodo_pago = 'efectivo'`,
+      [sesionId]
+    );
+    const esperadoCent = centavos(sesion.saldo_inicial)
+      + centavos(ventasRows[0].total_efectivo) + centavos(abonosRows[0].total_efectivo);
+    const esperado   = esperadoCent / 100;
+    const diferencia = (centavos(saldoDeclarado) - esperadoCent) / 100;
 
-  await pool.query(
-    `UPDATE sesiones_caja
-     SET estado = 'cerrada', fecha_cierre = NOW(),
-         saldo_final_esperado = ?, saldo_final_declarado = ?, diferencia = ?
-     WHERE id = ?`,
-    [esperado, saldoDeclarado, diferencia, sesionId]
-  );
-  revalidatePath('/caja');
-  revalidatePath('/ventas');
-  return { success: true, esperado, diferencia };
+    await conn.query(
+      `UPDATE sesiones_caja
+       SET estado = 'cerrada', fecha_cierre = NOW(),
+           saldo_final_esperado = ?, saldo_final_declarado = ?, diferencia = ?
+       WHERE id = ?`,
+      [esperado, saldoDeclarado, diferencia, sesionId]
+    );
+    await conn.commit();
+    revalidatePath('/caja');
+    revalidatePath('/ventas');
+    return { success: true, esperado, diferencia };
+  } catch (e) {
+    await conn.rollback().catch(() => {});
+    console.error(e);
+    return { error: 'Error al cerrar la caja. Vuelve a intentarlo.' };
+  } finally {
+    conn.release();
+  }
 }
 
 // ─── Todas las sesiones (admin) ───────────────────────────────────────────────

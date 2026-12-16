@@ -19,6 +19,7 @@ import { cn, formatCurrency, formatDateLong, formatDateShort, formatTime } from 
 import { registrarAbono, cancelarVenta } from '@/actions/ventas';
 import { CompartirNota } from '@/components/ui-custom/compartir-nota';
 import { getSesionAbierta, abrirCaja } from '@/actions/caja';
+import { nuevaClaveOperacion } from '@/lib/clave-operacion';
 import { zodResolver, abonoSchema, type AbonoFormValues } from '@/lib/validations';
 import type { Venta } from '@/types';
 
@@ -74,6 +75,8 @@ function RegistrarAbonoModal({
 }) {
   const [pending, startTransition] = useTransition();
   const [cajaAbierta, setCajaAbierta] = useState(cajaAbiertaInicial);
+  // Clave de este abono: se repite en cada reintento para no cobrarlo dos veces.
+  const [clave, setClave] = useState(nuevaClaveOperacion);
   const [saldoInicial, setSaldoInicial] = useState('0');
 
   function handleAbrirCaja() {
@@ -81,7 +84,7 @@ function RegistrarAbonoModal({
     if (!Number.isFinite(monto) || monto < 0) { toast.error('Ingresa un efectivo inicial válido.'); return; }
     startTransition(async () => {
       const r = await abrirCaja(monto);
-      if (r?.error) { toast.error(r.error); return; }
+      if (r.error && !r.yaAbierta) { toast.error(r.error); return; }
       toast.success('Caja abierta. Ya puedes registrar el abono.');
       setCajaAbierta(true);
     });
@@ -93,23 +96,32 @@ function RegistrarAbonoModal({
 
   function onSubmit(data: AbonoFormValues) {
     startTransition(async () => {
-      const sesion = await getSesionAbierta();
-      if (!sesion) {
-        // La caja se cerró mientras el modal estaba abierto: volver al paso de abrirla.
-        setCajaAbierta(false);
-        toast.error('Tu caja ya no está abierta. Ábrela para registrar el abono.');
-        return;
+      try {
+        const sesion = await getSesionAbierta();
+        if (!sesion) {
+          // La caja se cerró mientras el modal estaba abierto: volver al paso de abrirla.
+          setCajaAbierta(false);
+          toast.error('Tu caja ya no está abierta. Ábrela para registrar el abono.');
+          return;
+        }
+        const r = await registrarAbono({
+          clave,
+          venta_id: ventaId,
+          monto: data.monto,
+          metodo_pago: data.metodo_pago,
+          sesion_caja_id: sesion.id,
+        });
+        if (r.incierto) throw new Error('incierto');
+        if (r.error !== undefined) { toast.error(r.error); return; }
+        setClave(nuevaClaveOperacion());
+        toast.success(r.yaRegistrado
+          ? `El abono de ${formatCurrency(r.monto)} ya había quedado registrado; no se duplicó.`
+          : 'Abono registrado.');
+        reset();
+        onRegistrado();
+      } catch {
+        toast.error('Se perdió la conexión y no sabemos si el abono se guardó. Presiona "Registrar abono" otra vez: si ya estaba, no se duplica.', { duration: 10000 });
       }
-      const r = await registrarAbono({
-        venta_id: ventaId,
-        monto: data.monto,
-        metodo_pago: data.metodo_pago,
-        sesion_caja_id: sesion.id,
-      });
-      if (r?.error) { toast.error(r.error); return; }
-      toast.success('Abono registrado.');
-      reset();
-      onRegistrado();
     });
   }
 
@@ -206,7 +218,7 @@ function CancelarNotaModal({
     if (!Number.isFinite(inicial) || inicial < 0) { toast.error('Ingresa un efectivo inicial válido.'); return; }
     startTransition(async () => {
       const r = await abrirCaja(inicial);
-      if (r?.error) { toast.error(r.error); return; }
+      if (r.error && !r.yaAbierta) { toast.error(r.error); return; }
       toast.success('Caja abierta. Ya puedes registrar la devolución.');
       setCajaAbierta(true);
     });

@@ -59,7 +59,8 @@ function CerrarCajaSheet({
 
   function onSubmit(data: CerrarCajaFormValues) {
     startTransition(async () => {
-      const r = await cerrarCaja(sesion.id, data.saldo_declarado);
+      const r = await cerrarCaja(sesion.id, data.saldo_declarado).catch(() => null);
+      if (!r) { toast.error('Se perdió la conexión. Vuelve a intentarlo.'); return; }
       if (r?.error) { toast.error(r.error); return; }
       setResultado({ esperado: r.esperado!, diferencia: r.diferencia! });
     });
@@ -207,7 +208,9 @@ function SinCaja({ onAbierta }: { onAbierta: () => void }) {
 
   function onSubmit(data: AbrirCajaFormValues) {
     startTransition(async () => {
-      const r = await abrirCaja(data.saldo_inicial);
+      const r = await abrirCaja(data.saldo_inicial).catch(() => null);
+      if (!r) { toast.error('Se perdió la conexión. Vuelve a intentarlo.'); return; }
+      if (r.yaAbierta) { onAbierta(); return; }
       if (r?.error) { toast.error(r.error); return; }
       toast.success('¡Caja abierta! Ya puedes empezar a vender.');
       onAbierta();

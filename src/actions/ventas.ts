@@ -4,7 +4,8 @@ import { revalidatePath } from 'next/cache';
 import pool from '@/lib/db';
 import { getSession } from '@/lib/auth';
 import { calcularCarrito } from '@/lib/promocion';
-import { todayLocal, monthStartLocal } from '@/lib/utils';
+import { centavos, todayLocal, monthStartLocal } from '@/lib/utils';
+import { esClaveOperacion } from '@/lib/clave-operacion';
 import { tienePermiso } from '@/lib/permisos';
 import type { RowDataPacket, ResultSetHeader, PoolConnection } from 'mysql2/promise';
 import type { Venta, Producto, Cliente } from '@/types';
@@ -22,10 +23,70 @@ function generarFolio(): string {
   return `VTA-${date}-${rand}`;
 }
 
-const centavos = (n: number) => Math.round(Number(n) * 100);
 const pesos = (n: number) => `$${Number(n).toFixed(2)}`;
 const METODOS_PAGO = ['efectivo', 'transferencia', 'tarjeta'] as const;
 const esId = (n: unknown): n is number => Number.isSafeInteger(n) && (n as number) > 0;
+
+/**
+ * Bloquea la caja de quien cobra hasta que termine la transacción. Así cerrarCaja (que bloquea la
+ * misma fila) espera a que entre la venta, o la venta espera y se encuentra la caja ya cerrada:
+ * nunca queda dinero fuera del corte. Siempre es el PRIMER bloqueo de la transacción (caja → nota →
+ * productos), para que dos operaciones no se traben entre sí.
+ */
+async function bloquearCaja(conn: PoolConnection, cajaId: number, usuarioId: string): Promise<boolean> {
+  const [rows] = await conn.query<RowDataPacket[]>(
+    `SELECT estado FROM sesiones_caja WHERE id = ? AND usuario_id = ? FOR UPDATE`, [cajaId, usuarioId]
+  );
+  return rows[0]?.estado === 'abierta';
+}
+const CAJA_CERRADA = 'Tu caja ya no está abierta. Ábrela de nuevo para continuar.';
+
+/**
+ * Respuesta para un error inesperado. Si ocurrió durante el commit no se sabe si quedó guardado:
+ * `incierto` le dice al cliente que reintente con la misma clave en vez de empezar de nuevo.
+ */
+async function fallo(conn: PoolConnection, e: unknown, error: string, enCommit: boolean) {
+  await conn.rollback().catch(() => {}); // la conexión puede estar caída
+  console.error(e);
+  return { error, incierto: enCommit };
+}
+const esClaveRepetida = (e: unknown) => {
+  const err = e as { code?: string; message?: string };
+  return err.code === 'ER_DUP_ENTRY' && !!err.message?.includes('_clave');
+};
+
+type ResultadoVenta =
+  | { error: string; incierto?: boolean; preciosActuales?: PrecioActual[] }
+  | {
+      error?: undefined; incierto?: undefined; preciosActuales?: undefined;
+      success: true; yaRegistrada?: boolean;
+      ventaId: number; folio: string; folioSustituido: string | null; tokenNota: string;
+    };
+type ResultadoAbono =
+  | { error: string; incierto?: boolean }
+  | { error?: undefined; incierto?: undefined; success: true; yaRegistrado?: boolean; monto: number; saldo_pendiente: number };
+
+/** Venta que ya quedó registrada con esta clave, con la misma forma que regresa procesarVenta. */
+async function ventaYaRegistrada(
+  conn: PoolConnection, clave: string, usuarioId: string, totalEsperado: number,
+): Promise<ResultadoVenta | null> {
+  const [rows] = await conn.query<RowDataPacket[]>(
+    `SELECT v.id, v.folio, v.total, vv.folio AS folio_sustituido
+     FROM ventas v LEFT JOIN ventas vv ON vv.id = v.sustituye_a
+     WHERE v.clave_operacion = ? AND v.usuario_id = ?`,
+    [clave, usuarioId]
+  );
+  const v = rows[0];
+  if (!v) return null;
+  if (centavos(v.total) !== centavos(totalEsperado)) {
+    return { error: `La venta anterior sí quedó registrada (folio ${v.folio}, ${pesos(v.total)}). Revísala en Ventas.` };
+  }
+  const ventaId = Number(v.id);
+  return {
+    success: true, yaRegistrada: true, ventaId, folio: String(v.folio),
+    folioSustituido: (v.folio_sustituido as string | null) ?? null, tokenNota: tokenNota(ventaId),
+  };
+}
 
 /**
  * Regresa al inventario las piezas de una nota (cancelada o sustituida): suma el stock y deja un
@@ -36,7 +97,7 @@ async function devolverPiezasDeNota(
   conn: PoolConnection, venta: { id: number; folio: string }, usuarioId: string | number, nota: string,
 ): Promise<number> {
   const [detalles] = await conn.query<RowDataPacket[]>(
-    `SELECT producto_id, SUM(cantidad) AS cantidad FROM detalles_ventas WHERE venta_id = ? GROUP BY producto_id`,
+    `SELECT producto_id, SUM(cantidad) AS cantidad FROM detalles_ventas WHERE venta_id = ? GROUP BY producto_id ORDER BY producto_id`,
     [venta.id]
   );
   let piezas = 0;
@@ -62,6 +123,8 @@ export type PrecioActual = Pick<Producto, 'id' | 'precio' | 'precio_descuento' |
  * la promoción), stock y `activo` se leen de la base, con las filas bloqueadas.
  */
 export async function procesarVenta(input: {
+  /** Identifica esta venta: al reintentar con la misma clave no se registra dos veces. */
+  clave: string;
   lineas: { producto_id: number; cantidad: number }[];
   /**
    * Total que vio el vendedor. Si no coincide con el calculado aquí (cambió un precio mientras
@@ -81,7 +144,7 @@ export async function procesarVenta(input: {
    * (con su fecha, método y caja originales: ese dinero ya se cobró y ya está en su corte).
    */
   sustituyeA?: number | null;
-}) {
+}): Promise<ResultadoVenta> {
   const session = await getSession();
   if (!session) return { error: 'Sin sesión.' };
 
@@ -102,7 +165,7 @@ export async function procesarVenta(input: {
   if (tipoVenta === 'contado' && !METODOS_PAGO.includes(input.metodo_pago!)) {
     return { error: 'Selecciona un método de pago.' };
   }
-  if (!esId(input.sesion_caja_id) || (input.cliente_id != null && !esId(input.cliente_id))
+  if (!esClaveOperacion(input.clave) || !esId(input.sesion_caja_id) || (input.cliente_id != null && !esId(input.cliente_id))
     || (sustituyeA != null && !esId(sustituyeA))) {
     return { error: 'Datos de la venta inválidos.' };
   }
@@ -133,17 +196,20 @@ export async function procesarVenta(input: {
   }
 
   const conn = await pool.getConnection();
+  let enCommit = false;
   try {
     await conn.beginTransaction();
 
-    // FIX: validar que la sesión de caja pertenece al usuario que hace la venta
-    const [cajaRows] = await conn.query<RowDataPacket[]>(
-      `SELECT id FROM sesiones_caja WHERE id = ? AND usuario_id = ? AND estado = 'abierta'`,
-      [input.sesion_caja_id, session.sub]
-    );
-    if (!cajaRows[0]) {
+    const cajaAbierta = await bloquearCaja(conn, input.sesion_caja_id, session.sub);
+    // Antes de revisar la caja: un reintento vale aunque la caja se haya cerrado entre tanto.
+    const previa = await ventaYaRegistrada(conn, input.clave, session.sub, input.totalEsperado);
+    if (previa) {
       await conn.rollback();
-      return { error: 'Sesión de caja inválida.' };
+      return previa;
+    }
+    if (!cajaAbierta) {
+      await conn.rollback();
+      return { error: CAJA_CERRADA };
     }
 
     const folio = generarFolio();
@@ -172,6 +238,11 @@ export async function procesarVenta(input: {
         `SELECT DISTINCT producto_id FROM detalles_ventas WHERE venta_id = ?`, [sustituyeA]
       );
       for (const d of detRows) enNotaVieja.add(Number(d.producto_id));
+      // Las piezas de las dos notas, en un solo bloqueo ordenado (mismo motivo que abajo).
+      await conn.query(
+        `SELECT id FROM productos WHERE id IN (?) ORDER BY id FOR UPDATE`,
+        [[...new Set([...enNotaVieja, ...cantidades.keys()])]]
+      );
       notaVieja = { id: Number(vieja.id), folio: String(vieja.folio) };
       await devolverPiezasDeNota(conn, notaVieja, session.sub, `Cambio de productos: nota nueva ${folio}`);
     }
@@ -234,11 +305,11 @@ export async function procesarVenta(input: {
 
     // Insertar venta
     const [ventaResult] = await conn.query<ResultSetHeader>(
-      `INSERT INTO ventas (folio, cliente_id, usuario_id, sesion_caja_id, tipo_venta, total, descuento_porcentaje, descuento_monto, metodo_pago, sustituye_a)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO ventas (folio, cliente_id, usuario_id, sesion_caja_id, tipo_venta, total, descuento_porcentaje, descuento_monto, metodo_pago, sustituye_a, clave_operacion)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         folio, input.cliente_id ?? null, session.sub, input.sesion_caja_id, tipoVenta,
-        total, descuento_global_porcentaje, descuento_global_monto, metodoPago, notaVieja?.id ?? null,
+        total, descuento_global_porcentaje, descuento_global_monto, metodoPago, notaVieja?.id ?? null, input.clave,
       ]
     );
     const ventaId = ventaResult.insertId;
@@ -302,6 +373,7 @@ export async function procesarVenta(input: {
       }
     }
 
+    enCommit = true;
     await conn.commit();
     revalidatePath('/ventas');
     revalidatePath('/dashboard');
@@ -313,38 +385,64 @@ export async function procesarVenta(input: {
     }
     return { success: true, ventaId, folio, folioSustituido: notaVieja?.folio ?? null, tokenNota: tokenNota(ventaId) };
   } catch (e) {
-    await conn.rollback();
-    console.error(e);
-    return { error: 'Error al procesar la venta.' };
+    if (esClaveRepetida(e)) {
+      await conn.rollback();
+      const previa = await ventaYaRegistrada(conn, input.clave, session.sub, input.totalEsperado);
+      if (previa) return previa;
+    }
+    return fallo(conn, e, 'Error al procesar la venta.', enCommit);
   } finally {
     conn.release();
   }
 }
 
+/** Abono que ya quedó registrado con esta clave. Puede diferir de lo que se reintentó: se informa el monto. */
+async function abonoYaRegistrado(
+  conn: PoolConnection, clave: string, usuarioId: string, ventaId: number,
+): Promise<ResultadoAbono | null> {
+  const [rows] = await conn.query<RowDataPacket[]>(
+    `SELECT a.monto, v.total - (SELECT SUM(a2.monto) FROM abonos a2 WHERE a2.venta_id = v.id) AS saldo
+     FROM abonos a JOIN ventas v ON v.id = a.venta_id
+     WHERE a.clave_operacion = ? AND a.usuario_id = ? AND a.venta_id = ?`,
+    [clave, usuarioId, ventaId]
+  );
+  return rows[0]
+    ? { success: true, yaRegistrado: true, monto: Number(rows[0].monto), saldo_pendiente: Number(rows[0].saldo) }
+    : null;
+}
+
 export async function registrarAbono(input: {
+  /** Identifica este abono: al reintentar con la misma clave no se cobra dos veces. */
+  clave: string;
   venta_id: number;
   monto: number;
   metodo_pago: 'efectivo' | 'transferencia' | 'tarjeta';
   sesion_caja_id: number;
-}) {
+}): Promise<ResultadoAbono> {
   const session = await getSession();
   if (!session) return { error: 'Sin sesión.' };
   if (!tienePermiso(session, 'ventas', 'crear')) return { error: 'Sin permiso para registrar abonos.' };
   if (!Number.isFinite(input.monto) || centavos(input.monto) <= 0) return { error: 'El monto debe ser mayor a 0.' };
   if (!METODOS_PAGO.includes(input.metodo_pago)) return { error: 'Selecciona un método de pago.' };
+  if (!esClaveOperacion(input.clave) || !esId(input.venta_id) || !esId(input.sesion_caja_id)) {
+    return { error: 'Datos del abono inválidos.' };
+  }
   const monto = centavos(input.monto) / 100;
 
   const conn = await pool.getConnection();
+  let enCommit = false;
   try {
     await conn.beginTransaction();
 
-    const [cajaRows] = await conn.query<RowDataPacket[]>(
-      `SELECT id FROM sesiones_caja WHERE id = ? AND usuario_id = ? AND estado = 'abierta'`,
-      [input.sesion_caja_id, session.sub]
-    );
-    if (!cajaRows[0]) {
+    const cajaAbierta = await bloquearCaja(conn, input.sesion_caja_id, session.sub);
+    const previo = await abonoYaRegistrado(conn, input.clave, session.sub, input.venta_id);
+    if (previo) {
       await conn.rollback();
-      return { error: 'Sesión de caja inválida.' };
+      return previo;
+    }
+    if (!cajaAbierta) {
+      await conn.rollback();
+      return { error: CAJA_CERRADA };
     }
 
     // Bloquea la fila de la venta para serializar abonos concurrentes sobre
@@ -376,9 +474,9 @@ export async function registrarAbono(input: {
     }
 
     await conn.query(
-      `INSERT INTO abonos (venta_id, monto, metodo_pago, usuario_id, sesion_caja_id)
-       VALUES (?, ?, ?, ?, ?)`,
-      [input.venta_id, monto, input.metodo_pago, session.sub, input.sesion_caja_id]
+      `INSERT INTO abonos (venta_id, monto, metodo_pago, usuario_id, sesion_caja_id, clave_operacion)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+      [input.venta_id, monto, input.metodo_pago, session.sub, input.sesion_caja_id, input.clave]
     );
 
     if (input.metodo_pago === 'efectivo') {
@@ -388,17 +486,21 @@ export async function registrarAbono(input: {
       );
     }
 
+    enCommit = true;
     await conn.commit();
     revalidatePath('/ventas');
     revalidatePath(`/ventas/${input.venta_id}`);
     revalidatePath('/dashboard');
     revalidatePath('/caja');
     revalidatePath('/cuentas-por-cobrar');
-    return { success: true, saldo_pendiente: (centavos(saldoPendiente) - centavos(monto)) / 100 };
+    return { success: true, monto, saldo_pendiente: (centavos(saldoPendiente) - centavos(monto)) / 100 };
   } catch (e) {
-    await conn.rollback();
-    console.error(e);
-    return { error: 'Error al registrar el abono.' };
+    if (esClaveRepetida(e)) {
+      await conn.rollback();
+      const previo = await abonoYaRegistrado(conn, input.clave, session.sub, input.venta_id);
+      if (previo) return previo;
+    }
+    return fallo(conn, e, 'Error al registrar el abono.', enCommit);
   } finally {
     conn.release();
   }
@@ -435,6 +537,9 @@ export async function cancelarVenta(
   try {
     await conn.beginTransaction();
 
+    // La devolución sale de la caja abierta de quien la entrega.
+    const cajaAbierta = devolucion ? await bloquearCaja(conn, devolucion.sesion_caja_id, session.sub) : false;
+
     const [ventaRows] = await conn.query<RowDataPacket[]>(
       `SELECT id, folio, tipo_venta, estado, total FROM ventas WHERE id = ? FOR UPDATE`,
       [ventaId]
@@ -462,12 +567,7 @@ export async function cancelarVenta(
         await conn.rollback();
         return { error: `No se puede devolver más de lo que abonó la clienta (${pesos(abonado)}).` };
       }
-      // La devolución sale de la caja abierta de quien la entrega.
-      const [cajaRows] = await conn.query<RowDataPacket[]>(
-        `SELECT id FROM sesiones_caja WHERE id = ? AND usuario_id = ? AND estado = 'abierta'`,
-        [devolucion.sesion_caja_id, session.sub]
-      );
-      if (!cajaRows[0]) {
+      if (!cajaAbierta) {
         await conn.rollback();
         return { error: 'Abre tu caja para registrar la devolución.' };
       }

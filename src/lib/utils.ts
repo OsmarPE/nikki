@@ -5,6 +5,9 @@ export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
 }
 
+/** Pesos a centavos enteros. Para comparar o restar dinero: con decimales, 200.20 - 100 = 100.19999… */
+export const centavos = (n: number) => Math.round(Number(n) * 100);
+
 export function formatCurrency(amount: number): string {
   return new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN' }).format(amount);
 }
