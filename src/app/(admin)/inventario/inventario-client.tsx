@@ -19,6 +19,9 @@ import { formatDateTime, cn } from '@/lib/utils';
 import { tienePunteroFino } from '@/lib/dispositivo';
 import { leerUltimoFolio, guardarUltimoFolio } from '@/lib/ultimo-folio';
 import { movimientosBatchSchema } from '@/lib/validations';
+import { PaginacionLista } from '@/components/ui-custom/paginacion-lista';
+import { useFiltrosUrl } from '@/hooks/use-filtros-url';
+import { POR_PAGINA, type Pagina } from '@/lib/pagina';
 import type { MovimientoInventario, Producto } from '@/types';
 
 const TIPO_LABELS = { entrada: 'Entrada', salida: 'Salida' } as const;
@@ -411,17 +414,22 @@ function MovimientosBatchForm({
   );
 }
 
+interface FiltrosInventario { busqueda: string; pagina: number }
+
+function urlInventario({ busqueda, pagina }: FiltrosInventario): string {
+  const q = new URLSearchParams();
+  if (busqueda) q.set('q', busqueda);
+  if (pagina > 0) q.set('p', String(pagina + 1));
+  return q.size ? `/inventario?${q}` : '/inventario';
+}
+
 export default function InventarioClient({
-  movimientos: initial, productos, permisos,
-}: { movimientos: MovimientoInventario[]; productos: Producto[]; permisos: { eliminar: boolean; salidas: boolean } }) {
+  filtros: actuales, movimientos, productos, permisos,
+}: { filtros: FiltrosInventario; movimientos: Pagina<MovimientoInventario>; productos: Producto[]; permisos: { eliminar: boolean; salidas: boolean } }) {
   const [modal, setModal] = useState(false);
-  const [busqueda, setBusqueda] = useState('');
+  const { filtros, cambiar, cargando } = useFiltrosUrl(actuales, urlInventario);
   const [pending, startTransition] = useTransition();
   const [confirmTarget, setConfirmTarget] = useState<MovimientoInventario | null>(null);
-
-  const filtrados = busqueda
-    ? initial.filter(m => (m.producto_nombre ?? '').toLowerCase().includes(busqueda.toLowerCase()))
-    : initial;
 
   function handleSubmit(data: { lineas: MovimientoBatchLinea[]; referencia?: string; notas?: string }) {
     startTransition(async () => {
@@ -515,12 +523,15 @@ export default function InventarioClient({
 
       <Input
         placeholder="Buscar por producto…"
-        value={busqueda}
-        onChange={e => setBusqueda(e.target.value)}
+        value={filtros.busqueda}
+        onChange={e => cambiar({ busqueda: e.target.value }, 300)}
         className="max-w-sm"
       />
 
-      <DataTable columns={columns} data={filtrados} emptyMessage="Sin movimientos." pageSize={20} />
+      <div aria-busy={cargando} className={cn('space-y-4 transition-opacity', cargando && 'opacity-60')}>
+        <DataTable columns={columns} data={movimientos.items} emptyMessage="Sin movimientos." pageSize={POR_PAGINA} />
+        <PaginacionLista lista={movimientos} onPagina={pagina => cambiar({ pagina })} />
+      </div>
 
       <DialogPrimitive.Root open={modal} onOpenChange={setModal}>
         <DialogPrimitive.Portal>

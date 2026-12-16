@@ -252,9 +252,6 @@ export default function CajaClient({ sesiones, resumen, usuarioActualId, esAdmin
   const lista = tab === 'hoy' ? hoy : historial;
   const { paged: mostradas, ...pag } = usePagination(lista, { pageSize: 15 });
 
-  const cajasAbiertas = Number(resumen?.cajas_abiertas ?? 0);
-  const cajasCerradas = Number(resumen?.cajas_cerradas ?? 0);
-
   return (
     <div className="space-y-6">
       {/* Header */}

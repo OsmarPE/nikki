@@ -13,13 +13,18 @@ import { Calendar } from '@/components/ui/calendar';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Text } from '@/components/ui/text';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { cn, formatCurrency, formatDate, formatDateShort, formatDateTime, formatTime, parseMySQL, toLocalDateKey, todayLocal } from '@/lib/utils';
+import { cn, formatCurrency, formatDate, formatDateShort, formatDateTime, formatTime, todayLocal } from '@/lib/utils';
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Banknote, CreditCard, ArrowRightLeft, Wallet, X, PlusCircle, CalendarIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import type { Venta } from '@/types';
-import type { AbonoListado } from '@/actions/ventas';
-import { estadoPago, fechaFila, montoFila, ultimaActividad, type EstadoPago } from '@/lib/ventas-lista';
+import { PaginacionLista } from '@/components/ui-custom/paginacion-lista';
+import { useFiltrosUrl } from '@/hooks/use-filtros-url';
+import { POR_PAGINA, type Pagina } from '@/lib/pagina';
+import { ESTADOS, METODOS, urlVentas, type FiltrosVentas } from '@/lib/ventas-filtros';
+import {
+  estadoPago, fechaFila, montoFila, ultimaActividad, type AbonoListado, type EstadoPago, type MovimientoDia,
+} from '@/lib/ventas-lista';
 
 const METODO_LABELS: Record<string, string> = {
   efectivo: 'Efectivo',
@@ -232,17 +237,6 @@ function buildAbonoColumns(router: ReturnType<typeof useRouter>): ColumnDef<Abon
 //   · venta de contado      → su total
 //   · abono / liquidación   → su monto
 //   · apartado hecho ese día → aparece una vez, con su anticipo (o $0 si no dejó)
-interface MovimientoDia {
-  key: string;
-  hora: string;
-  concepto: string;
-  ventaId: number;
-  folio: string;
-  cliente: string | null;
-  metodo: string | null;
-  importe: number;
-}
-
 function TablaDia({ movimientos, onVerVenta }: { movimientos: MovimientoDia[]; onVerVenta: (id: number) => void }) {
   const total = movimientos.reduce((s, m) => s + m.importe, 0);
   return (
@@ -314,126 +308,28 @@ const ESTADO_OPTIONS = (Object.entries(ESTADO_LABELS) as [EstadoPago, string][])
   label,
 }));
 
-export default function VentasClient({ ventas, abonos, puedeVender }: {
-  ventas: Venta[]; abonos: AbonoListado[]; puedeVender: boolean;
+export type DatosVentas =
+  | { tipo: 'ventas'; lista: Pagina<Venta>; conteos: { metodos: Record<string, number>; estados: Record<string, number> } }
+  | { tipo: 'abonos'; lista: Pagina<AbonoListado> }
+  | { tipo: 'dia'; movimientos: MovimientoDia[] };
+
+export default function VentasClient({ filtros: actuales, datos, puedeVender }: {
+  filtros: FiltrosVentas; datos: DatosVentas; puedeVender: boolean;
 }) {
   const router = useRouter();
   const columns = useMemo(() => buildColumns(router), [router]);
   const abonoColumns = useMemo(() => buildAbonoColumns(router), [router]);
-  const [tab, setTab] = useState<'ventas' | 'abonos'>('ventas');
-  const [busqueda, setBusqueda] = useState('');
-  const [metodos, setMetodos] = useState<Set<string>>(new Set());
-  const [estados, setEstados] = useState<Set<string>>(new Set());
-  const [fecha, setFecha] = useState('');
+  const { filtros, cambiar, cargando } = useFiltrosUrl(actuales, urlVentas);
+  const { busqueda, fecha, vista } = filtros;
   const [calendarOpen, setCalendarOpen] = useState(false);
   const fechaSeleccionada = fecha ? new Date(`${fecha}T00:00:00`) : undefined;
 
-  // Contar métodos para el badge de cantidad en el filter
-  const metodosConConteo = useMemo(() =>
-    METODO_OPTIONS.map(o => ({
-      ...o,
-      count: ventas.filter(v => v.metodo_pago === o.value).length,
-    })),
-  [ventas]);
+  const conteos = datos.tipo === 'ventas' ? datos.conteos : null;
+  const metodosConConteo = METODO_OPTIONS.map(o => ({ ...o, count: conteos ? conteos.metodos[o.value] ?? 0 : undefined }));
+  const estadosConConteo = ESTADO_OPTIONS.map(o => ({ ...o, count: conteos ? conteos.estados[o.value] ?? 0 : undefined }));
 
-  const estadosConConteo = useMemo(() =>
-    ESTADO_OPTIONS.map(o => ({
-      ...o,
-      count: ventas.filter(v => estadoPago(v) === o.value).length,
-    })),
-  [ventas]);
-
-  const filtradas = useMemo(() =>
-    ventas.filter(v => {
-      const matchBusqueda =
-        v.folio.toLowerCase().includes(busqueda.toLowerCase()) ||
-        (v.cliente_nombre ?? '').toLowerCase().includes(busqueda.toLowerCase()) ||
-        (v.usuario_nombre ?? '').toLowerCase().includes(busqueda.toLowerCase());
-
-      const matchMetodo = metodos.size === 0 || (v.metodo_pago != null && metodos.has(v.metodo_pago));
-
-      const matchEstado = estados.size === 0 || estados.has(estadoPago(v));
-
-      const matchFecha = !fecha || toLocalDateKey(v.creado_at) === fecha;
-
-      return matchBusqueda && matchMetodo && matchEstado && matchFecha;
-    })
-    // Más reciente primero según la última actividad (la venta o su último abono): un apartado
-    // liquidado hoy sube al principio aunque se haya hecho hace semanas.
-    .sort((a, b) => ultimaActividad(b) - ultimaActividad(a)),
-  [ventas, busqueda, metodos, estados, fecha]);
-
-  // Mismos filtros de búsqueda, método y fecha, pero sobre la fecha en que se cobró el abono.
-  const abonosFiltrados = useMemo(() => {
-    const q = busqueda.toLowerCase();
-    return abonos.filter(a =>
-      (a.folio.toLowerCase().includes(q) ||
-        (a.cliente_nombre ?? '').toLowerCase().includes(q) ||
-        (a.usuario_nombre ?? '').toLowerCase().includes(q)) &&
-      (metodos.size === 0 || metodos.has(a.metodo_pago)) &&
-      (!fecha || toLocalDateKey(a.creado_at) === fecha));
-  }, [abonos, busqueda, metodos, fecha]);
-
-  // Con un día elegido: ventas y abonos de ese día en una sola tabla (ver TablaDia).
-  // Aplica búsqueda y método de pago; el estado de pago no aplica aquí.
-  const movimientosDia = useMemo<MovimientoDia[] | null>(() => {
-    if (!fecha) return null;
-    const q = busqueda.toLowerCase();
-    const coincide = (folio: string, cliente: string | null, persona: string | null, metodo: string | null) =>
-      (folio.toLowerCase().includes(q) ||
-        (cliente ?? '').toLowerCase().includes(q) ||
-        (persona ?? '').toLowerCase().includes(q)) &&
-      (metodos.size === 0 || (metodo != null && metodos.has(metodo)));
-
-    const ventasDia = ventas.filter(v => toLocalDateKey(v.creado_at) === fecha);
-    const abonosDia = abonos.filter(a => toLocalDateKey(a.creado_at) === fecha);
-    const apartadosDelDia = new Set(ventasDia.filter(v => v.tipo_venta === 'credito').map(v => v.id));
-    const conAnticipo = new Set(abonosDia.filter(a => a.tipo !== 'devolucion').map(a => a.venta_id));
-    const filas: MovimientoDia[] = [];
-
-    for (const v of ventasDia) {
-      if (v.tipo_venta !== 'credito') {
-        if (!coincide(v.folio, v.cliente_nombre ?? null, v.usuario_nombre ?? null, v.metodo_pago ?? null)) continue;
-        filas.push({ key: `v${v.id}`, hora: v.creado_at, concepto: 'Venta', ventaId: v.id, folio: v.folio,
-          cliente: v.cliente_nombre ?? null, metodo: v.metodo_pago ?? null, importe: Number(v.total) });
-      } else if (!conAnticipo.has(v.id)) {
-        // Apartado sin anticipo ese día: se muestra para que se vea, pero no suma.
-        if (!coincide(v.folio, v.cliente_nombre ?? null, v.usuario_nombre ?? null, null)) continue;
-        const concepto = v.estado === 'cancelada' ? 'Apartado (cancelado)'
-          : v.sustituye_a ? 'Cambio de productos' : 'Apartado (sin anticipo)';
-        filas.push({ key: `v${v.id}`, hora: v.creado_at, concepto, ventaId: v.id,
-          folio: v.folio, cliente: v.cliente_nombre ?? null, metodo: null, importe: 0 });
-      }
-    }
-
-    // El primer abono de un apartado hecho ese mismo día es su anticipo.
-    const vistos = new Set<number>();
-    const abonosOrdenados = [...abonosDia].sort((x, y) => parseMySQL(x.creado_at).getTime() - parseMySQL(y.creado_at).getTime());
-    for (const a of abonosOrdenados) {
-      const devolucion = a.tipo === 'devolucion';
-      const esAnticipo = !devolucion && apartadosDelDia.has(a.venta_id) && !vistos.has(a.venta_id);
-      if (!devolucion) vistos.add(a.venta_id);
-      if (!coincide(a.folio, a.cliente_nombre, a.usuario_nombre, a.metodo_pago)) continue;
-      // Devolución al cancelar: importe negativo, resta del total del día (como en el corte).
-      const concepto = devolucion ? 'Devolución a la clienta'
-        : esAnticipo
-          ? (a.liquidacion ? 'Apartado (liquidado)' : 'Apartado (anticipo)')
-          : (a.liquidacion ? 'Liquidación' : 'Abono');
-      filas.push({ key: `a${a.id}`, hora: a.creado_at, concepto, ventaId: a.venta_id, folio: a.folio,
-        cliente: a.cliente_nombre, metodo: a.metodo_pago, importe: a.monto });
-    }
-
-    return filas.sort((x, y) => parseMySQL(x.hora).getTime() - parseMySQL(y.hora).getTime());
-  }, [ventas, abonos, fecha, busqueda, metodos]);
-
-  const hayFiltros = busqueda || metodos.size > 0 || estados.size > 0 || fecha;
-
-  function limpiarTodo() {
-    setBusqueda('');
-    setMetodos(new Set());
-    setEstados(new Set());
-    setFecha('');
-  }
+  const hayFiltros = busqueda || filtros.metodos.length > 0 || filtros.estados.length > 0 || fecha;
+  const total = datos.tipo === 'dia' ? null : datos.lista.total;
 
   return (
     <div className="space-y-5">
@@ -453,23 +349,23 @@ export default function VentasClient({ ventas, abonos, puedeVender }: {
         <Input
           placeholder="Buscar folio, cliente o vendedor…"
           value={busqueda}
-          onChange={e => setBusqueda(e.target.value)}
+          onChange={e => cambiar({ busqueda: e.target.value }, 300)}
           className="h-8 w-64 text-sm"
         />
 
         <FacetedFilter
           title="Método de pago"
           options={metodosConConteo}
-          selected={metodos}
-          onSelectionChange={setMetodos}
+          selected={new Set(filtros.metodos)}
+          onSelectionChange={s => cambiar({ metodos: METODOS.filter(m => s.has(m)) })}
         />
 
-        {tab === 'ventas' && !fecha && (
+        {vista === 'ventas' && !fecha && (
           <FacetedFilter
             title="Estado de pago"
             options={estadosConConteo}
-            selected={estados}
-            onSelectionChange={setEstados}
+            selected={new Set(filtros.estados)}
+            onSelectionChange={s => cambiar({ estados: ESTADOS.filter(e => s.has(e)) })}
           />
         )}
 
@@ -478,7 +374,7 @@ export default function VentasClient({ ventas, abonos, puedeVender }: {
           variant="outline"
           size="sm"
           aria-pressed={fecha === todayLocal()}
-          onClick={() => setFecha(fecha === todayLocal() ? '' : todayLocal())}
+          onClick={() => cambiar({ fecha: fecha === todayLocal() ? '' : todayLocal() })}
           className={cn('h-8 text-sm font-normal', fecha === todayLocal() && 'border-primary/40 bg-primary/5 font-medium')}
         >
           Hoy
@@ -503,7 +399,7 @@ export default function VentasClient({ ventas, abonos, puedeVender }: {
               locale={es}
               selected={fechaSeleccionada}
               onSelect={date => {
-                setFecha(date ? format(date, 'yyyy-MM-dd') : '');
+                cambiar({ fecha: date ? format(date, 'yyyy-MM-dd') : '' });
                 setCalendarOpen(false);
               }}
             />
@@ -514,7 +410,7 @@ export default function VentasClient({ ventas, abonos, puedeVender }: {
           <Button
             variant="outline"
             size="sm"
-            onClick={limpiarTodo}
+            onClick={() => cambiar({ busqueda: '', metodos: [], estados: [], fecha: '' })}
             className="h-8 px-2 text-muted-foreground hover:text-foreground gap-1.5"
           >
             <X size={13} />
@@ -523,40 +419,42 @@ export default function VentasClient({ ventas, abonos, puedeVender }: {
         )}
 
         <span className="ml-auto text-xs text-muted-foreground tabular-nums">
-          {movimientosDia ? '' : tab === 'ventas'
-            ? `${filtradas.length} ${filtradas.length === 1 ? 'venta' : 'ventas'}`
-            : `${abonosFiltrados.length} ${abonosFiltrados.length === 1 ? 'abono' : 'abonos'}`}
+          {datos.tipo === 'ventas' && `${total} ${total === 1 ? 'venta' : 'ventas'}`}
+          {datos.tipo === 'abonos' && `${total} ${total === 1 ? 'abono' : 'abonos'}`}
         </span>
       </div>
 
-      {movimientosDia ? (
-        <TablaDia movimientos={movimientosDia} onVerVenta={id => router.push(`/ventas/${id}`)} />
+      <div aria-busy={cargando} className={cn('space-y-5 transition-opacity', cargando && 'opacity-60')}>
+      {datos.tipo === 'dia' ? (
+        <TablaDia movimientos={datos.movimientos} onVerVenta={id => router.push(`/ventas/${id}`)} />
       ) : (
       <>
-      <Tabs value={tab} onValueChange={v => setTab(v as 'ventas' | 'abonos')}>
+      <Tabs value={vista} onValueChange={v => cambiar({ vista: v as FiltrosVentas['vista'] })}>
         <TabsList>
           <TabsTrigger value="ventas">Ventas</TabsTrigger>
           <TabsTrigger value="abonos">Abonos y liquidaciones</TabsTrigger>
         </TabsList>
       </Tabs>
 
-      {tab === 'ventas' ? (
+      {datos.tipo === 'ventas' ? (
         <DataTable
           columns={columns}
-          data={filtradas}
+          data={datos.lista.items}
           emptyMessage="Sin ventas."
-          pageSize={20}
+          pageSize={POR_PAGINA}
         />
       ) : (
         <DataTable
           columns={abonoColumns}
-          data={abonosFiltrados}
-          emptyMessage={fecha ? 'No se cobraron abonos este día.' : 'Sin abonos.'}
-          pageSize={20}
+          data={datos.lista.items}
+          emptyMessage="Sin abonos."
+          pageSize={POR_PAGINA}
         />
       )}
+      <PaginacionLista lista={datos.lista} onPagina={pagina => cambiar({ pagina })} />
       </>
       )}
+      </div>
     </div>
   );
 }

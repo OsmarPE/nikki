@@ -3,7 +3,7 @@ import { exigirSesion } from '@/lib/auth';
 import { tienePermiso } from '@/lib/permisos';
 import { getProducto } from '@/actions/productos';
 import { getCategorias, getMarcas, getColecciones } from '@/actions/catalogos';
-import { getMovimientos } from '@/actions/inventario';
+import { getMovimientosProducto } from '@/lib/inventario-consultas';
 import ProductoFormView from '../producto-form-view';
 
 interface Props {
@@ -23,7 +23,7 @@ export default async function ProductoPage({ params }: Props) {
     getCategorias(),
     getMarcas(),
     getColecciones(true),
-    getMovimientos(productoId),
+    getMovimientosProducto(productoId),
   ]);
 
   if (!producto || Number(producto.activo) !== 1) notFound();

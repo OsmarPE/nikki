@@ -124,7 +124,7 @@ export interface Venta {
   detalles?: DetalleVenta[];
   // solo presentes cuando la consulta los calcula
   saldo_pendiente?: number;
-  /** Lo abonado el día del último abono (solo en getVentas). */
+  /** Lo abonado el día del último abono (solo en lib/ventas-consultas.ts). */
   abonado_ultimo_dia?: number;
   abonos?: Abono[];
 }

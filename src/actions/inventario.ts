@@ -3,28 +3,8 @@
 import { revalidatePath } from 'next/cache';
 import pool from '@/lib/db';
 import { getSession } from '@/lib/auth';
-import { puedeVerAlguno, tienePermiso } from '@/lib/permisos';
+import { tienePermiso } from '@/lib/permisos';
 import type { RowDataPacket } from 'mysql2';
-import type { MovimientoInventario } from '@/types';
-
-export async function getMovimientos(productoId?: number): Promise<MovimientoInventario[]> {
-  if (!puedeVerAlguno(await getSession(), 'inventario', 'productos')) return [];
-  const where = productoId ? 'WHERE mi.producto_id = ?' : '';
-  const params = productoId ? [productoId] : [];
-  const [rows] = await pool.query<RowDataPacket[]>(`
-    SELECT
-      mi.*,
-      COALESCE(p.nombre, '[Producto eliminado]') AS producto_nombre,
-      COALESCE(u.nombre, '[Usuario eliminado]')   AS usuario_nombre
-    FROM movimientos_inventario mi
-    LEFT JOIN productos p ON p.id = mi.producto_id
-    LEFT JOIN usuarios  u ON u.id = mi.usuario_id
-    ${where}
-    ORDER BY mi.creado_at DESC
-    LIMIT 500
-  `, params);
-  return rows as MovimientoInventario[];
-}
 
 export interface MovimientoBatchLinea {
   producto_id: number;

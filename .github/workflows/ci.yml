@@ -1,0 +1,51 @@
+name: Revisión
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  revision:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      mariadb:
+        image: mariadb:lts
+        env:
+          MARIADB_ROOT_PASSWORD: pruebas
+        ports: ['3306:3306']
+        options: >-
+          --health-cmd="healthcheck.sh --connect --innodb_initialized"
+          --health-interval=5s --health-timeout=5s --health-retries=20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Tipos
+        run: pnpm typecheck
+      - name: Pruebas
+        run: pnpm test
+        env:
+          TEST_DB_PASSWORD: pruebas
+      # next build no se conecta a la base: solo exige que exista JWT_SECRET.
+      - name: Compilación
+        run: pnpm build
+        env:
+          JWT_SECRET: solo-para-ci
+      # Todavía no bloquea: hay 4 errores anteriores a esta revisión.
+      - name: Lint
+        run: pnpm lint
+        continue-on-error: true

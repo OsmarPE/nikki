@@ -239,26 +239,24 @@ export async function getResumenCajaHoy() {
   // (mismo criterio que getDashboardStats).
   const hoy = todayLocal();
 
-  // ingresos_totales = dinero cobrado hoy (contado + abonos), no valor
-  // vendido — mismo criterio que total_ventas arriba y que el dashboard.
+  // Lo cobrado hoy (ventas de contado + abonos) por la fecha del cobro, no por la de apertura de la
+  // caja: si alguien vende en una caja que abrió ayer, ese dinero también es de hoy. Mismo criterio
+  // que el dashboard.
   const [resumen] = await pool.query<RowDataPacket[]>(`
     SELECT
-      COUNT(DISTINCT sc.id)                                              AS total_cajas,
-      SUM(CASE WHEN sc.estado = 'abierta'  THEN 1 ELSE 0 END)          AS cajas_abiertas,
-      SUM(CASE WHEN sc.estado = 'cerrada'  THEN 1 ELSE 0 END)          AS cajas_cerradas,
-      COALESCE(SUM(CASE WHEN v.tipo_venta = 'contado' THEN v.total ELSE 0 END), 0)
-        + COALESCE((SELECT SUM(a.monto) FROM abonos a JOIN sesiones_caja sc2 ON sc2.id = a.sesion_caja_id WHERE DATE(sc2.fecha_apertura - INTERVAL 6 HOUR) = ?), 0) AS ingresos_totales,
-      COALESCE(SUM(CASE WHEN v.metodo_pago = 'efectivo'      THEN v.total ELSE 0 END), 0)
-        + COALESCE((SELECT SUM(a.monto) FROM abonos a JOIN sesiones_caja sc2 ON sc2.id = a.sesion_caja_id WHERE DATE(sc2.fecha_apertura - INTERVAL 6 HOUR) = ? AND a.metodo_pago = 'efectivo'), 0)      AS total_efectivo,
-      COALESCE(SUM(CASE WHEN v.metodo_pago = 'transferencia' THEN v.total ELSE 0 END), 0)
-        + COALESCE((SELECT SUM(a.monto) FROM abonos a JOIN sesiones_caja sc2 ON sc2.id = a.sesion_caja_id WHERE DATE(sc2.fecha_apertura - INTERVAL 6 HOUR) = ? AND a.metodo_pago = 'transferencia'), 0) AS total_transferencia,
-      COALESCE(SUM(CASE WHEN v.metodo_pago = 'tarjeta'       THEN v.total ELSE 0 END), 0)
-        + COALESCE((SELECT SUM(a.monto) FROM abonos a JOIN sesiones_caja sc2 ON sc2.id = a.sesion_caja_id WHERE DATE(sc2.fecha_apertura - INTERVAL 6 HOUR) = ? AND a.metodo_pago = 'tarjeta'), 0)       AS total_tarjeta,
-      COUNT(v.id)                                                        AS num_ventas
-    FROM sesiones_caja sc
-    LEFT JOIN ventas v ON v.sesion_caja_id = sc.id
-    WHERE DATE(sc.fecha_apertura - INTERVAL 6 HOUR) = ?
-  `, Array(5).fill(hoy));
+      COALESCE(SUM(monto), 0)                                                  AS ingresos_totales,
+      COALESCE(SUM(CASE WHEN metodo = 'efectivo'      THEN monto ELSE 0 END), 0) AS total_efectivo,
+      COALESCE(SUM(CASE WHEN metodo = 'transferencia' THEN monto ELSE 0 END), 0) AS total_transferencia,
+      COALESCE(SUM(CASE WHEN metodo = 'tarjeta'       THEN monto ELSE 0 END), 0) AS total_tarjeta,
+      (SELECT COUNT(*) FROM ventas
+        WHERE estado = 'activa' AND DATE(creado_at - INTERVAL 6 HOUR) = ?)       AS num_ventas
+    FROM (
+      SELECT metodo_pago AS metodo, total AS monto FROM ventas
+       WHERE tipo_venta = 'contado' AND estado = 'activa' AND DATE(creado_at - INTERVAL 6 HOUR) = ?
+      UNION ALL
+      SELECT metodo_pago, monto FROM abonos WHERE DATE(creado_at - INTERVAL 6 HOUR) = ?
+    ) cobros
+  `, [hoy, hoy, hoy]);
 
   return resumen[0] ?? null;
 }

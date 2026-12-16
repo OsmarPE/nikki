@@ -7,6 +7,9 @@
     "build": "next build --webpack",
     "start": "next start",
     "lint": "eslint",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tests",
+    "test": "vitest run",
+    "test:unit": "vitest run --project unit",
     "db:schema": "node scripts/db-seed.mjs --schema",
     "db:seed": "node scripts/db-seed.mjs --seed",
     "db:setup": "node scripts/db-seed.mjs --all"
@@ -48,6 +51,7 @@
     "eslint": "^9",
     "eslint-config-next": "16.5.2",
     "tailwindcss": "^4",
-    "typescript": "^5"
+    "typescript": "^5",
+    "vitest": "^4.1.12"
   }
 }

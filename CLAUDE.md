@@ -18,6 +18,9 @@ pnpm dev          # start dev server (localhost:3000)
 pnpm build        # production build
 pnpm start        # run production build
 pnpm lint         # eslint (flat config: eslint-config-next core-web-vitals + typescript)
+pnpm typecheck    # tsc for the app and for tests/
+pnpm test         # all tests (needs a local MySQL/MariaDB in UTC)
+pnpm test:unit    # only the tests that need no database
 ```
 
 Database (MySQL, via `mysql2`). Scripts read `.env.local` first, falling back to `.env`:
@@ -31,7 +34,12 @@ node scripts/create-admin.mjs tu@correo.com   # create an admin user; asks for t
 
 Required env vars (see `.env`): `JWT_SECRET`, `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, `DB_NAME`.
 
-There is no test runner configured in this repo.
+**Tests** (vitest): `tests/unit` covers pure functions; `tests/db` calls the real actions against a database.
+The DB tests drop and recreate their own database (`nikki_pruebas_automaticas`), only accept a local server and
+never read `.env`. Connection: `TEST_DB_HOST`, `TEST_DB_PORT`, `TEST_DB_USER`, `TEST_DB_PASSWORD` (default
+`root@127.0.0.1:3306`, no password). `entrarComo(persona)` sets who is signed in, and `enOtroNavegador` runs two people
+at once. Any change to ventas, abonos, caja or inventario needs a test. `.github/workflows/ci.yml` runs types,
+tests and build on every push. Lint does not block yet (4 old errors).
 
 ## Architecture
 
@@ -147,6 +155,15 @@ is not stored in the DB and cannot be guessed by changing the id. Every route un
 it with `ventaIdDeToken`. `/uploads` still requires a session, so the public page loads product photos
 through `/nota/<token>/foto/<productoId>`, which only serves photos of products in that nota. The PDF is
 built by `lib/pdf-nota.ts`, which both `/api/pdf/[id]` (with session) and the public route use.
+
+**Listas de Ventas, Abonos e Inventario**: filtered and paginated in SQL over all rows, with the filters in the URL
+(`lib/ventas-filtros.ts`, `hooks/use-filtros-url.ts`). The queries live in `lib/ventas-consultas.ts` and
+`lib/inventario-consultas.ts` and check permissions themselves. Use `paginar` and `contiene` (escapes `%` and `_`) for new
+lists; don't load "the last 500" and filter in the browser. The `ESTADO_PAGO` SQL must match `estadoPago()`. With a day
+selected, the list shows everything collected that day, without a limit, because its total must be exact.
+
+**Ingresos del día** (Caja, Dashboard and Ventas › Hoy): counted by the date the money was collected, never by the date
+the caja was opened.
 
 **Dates**: MySQL stores UTC and the store works in Mexico time. Show dates only with the helpers in `lib/utils.ts`
 (`formatDate`, `formatTime`, `todayLocal`…), never with a bare `toLocaleDateString()` or `toISOString().slice()`.

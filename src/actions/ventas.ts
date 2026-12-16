@@ -8,7 +8,7 @@ import { centavos, todayLocal, monthStartLocal } from '@/lib/utils';
 import { esClaveOperacion } from '@/lib/clave-operacion';
 import { tienePermiso } from '@/lib/permisos';
 import type { RowDataPacket, ResultSetHeader, PoolConnection } from 'mysql2/promise';
-import type { Venta, Producto, Cliente } from '@/types';
+import type { Producto, Cliente } from '@/types';
 import { validarOpciones, type ExportVentasOpciones } from '@/lib/export-ventas';
 import { randomBytes } from 'crypto';
 import { tokenNota } from '@/lib/nota-publica';
@@ -681,83 +681,6 @@ export async function getNotaParaSustituir(ventaId: number): Promise<NotaParaSus
     productosConDescuento: detRows.filter(d => Number(d.descuento) > 0).map(d => Number(d.producto_id)),
     apartadas,
   };
-}
-
-export async function getVentas(filtro?: { desde?: string; hasta?: string }): Promise<Venta[]> {
-  const session = await getSession();
-  if (!tienePermiso(session, 'ventas', 'ver')) return [];
-
-  // FIX: sin interpolación — condiciones como parámetros, estructura fija
-  const conditions: string[] = [];
-  const params: string[] = [];
-
-  if (filtro?.desde) { conditions.push('DATE(v.creado_at) >= ?'); params.push(filtro.desde); }
-  if (filtro?.hasta) { conditions.push('DATE(v.creado_at) <= ?'); params.push(filtro.hasta); }
-
-  const where = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
-
-  const [rows] = await pool.query<RowDataPacket[]>(`
-    SELECT v.*, c.nombre AS cliente_nombre, u.nombre AS usuario_nombre,
-           v.total - COALESCE((SELECT SUM(a.monto) FROM abonos a WHERE a.venta_id = v.id), 0) AS saldo_pendiente,
-           -- Lo abonado el día del último abono (hora de México, ver getDashboardStats): es el
-           -- monto que la lista muestra junto a la fecha de ese último abono.
-           (SELECT COALESCE(SUM(a2.monto), 0) FROM abonos a2
-             WHERE a2.venta_id = v.id
-               AND DATE(a2.creado_at - INTERVAL 6 HOUR) =
-                   (SELECT DATE(MAX(a3.creado_at) - INTERVAL 6 HOUR) FROM abonos a3 WHERE a3.venta_id = v.id)
-           ) AS abonado_ultimo_dia
-    FROM ventas v
-    LEFT JOIN clientes c ON c.id = v.cliente_id
-    JOIN usuarios u ON u.id = v.usuario_id
-    ${where}
-    ORDER BY v.creado_at DESC
-    LIMIT 500
-  `, params);
-  return rows as Venta[];
-}
-
-// ─── Abonos cobrados (lista de Ventas) ────────────────────────────────────────
-// Un abono se muestra en el día en que se cobró, no en el de la venta original.
-export interface AbonoListado {
-  id: number;
-  venta_id: number;
-  folio: string;
-  cliente_nombre: string | null;
-  monto: number;
-  metodo_pago: 'efectivo' | 'transferencia' | 'tarjeta';
-  usuario_nombre: string | null;   // quién lo cobró
-  creado_at: string;
-  venta_creado_at: string;
-  /** Este abono dejó el saldo de la venta en 0. */
-  liquidacion: boolean;
-  /** La nota se canceló (apartado vencido). */
-  venta_cancelada: boolean;
-  /** 'devolucion' = dinero regresado a la clienta al cancelar (monto negativo). */
-  tipo: 'abono' | 'devolucion';
-}
-
-export async function getAbonosRecientes(): Promise<AbonoListado[]> {
-  const session = await getSession();
-  if (!tienePermiso(session, 'ventas', 'ver')) return [];
-
-  // `liquidacion`: el acumulado de abonos de la venta hasta este abono ya cubre el total.
-  const [rows] = await pool.query<RowDataPacket[]>(`
-    SELECT
-      a.id, a.venta_id, a.tipo, v.folio, c.nombre AS cliente_nombre,
-      a.monto, a.metodo_pago, u.nombre AS usuario_nombre,
-      a.creado_at, v.creado_at AS venta_creado_at, v.estado = 'cancelada' AS venta_cancelada,
-      a.tipo = 'abono' AND SUM(a.monto) OVER (PARTITION BY a.venta_id ORDER BY a.creado_at, a.id) >= v.total AS liquidacion
-    FROM abonos a
-    JOIN ventas v        ON v.id = a.venta_id
-    LEFT JOIN clientes c ON c.id = v.cliente_id
-    LEFT JOIN usuarios u ON u.id = a.usuario_id
-    ORDER BY a.creado_at DESC, a.id DESC
-    LIMIT 500
-  `);
-  return rows.map(r => ({
-    ...r, monto: Number(r.monto),
-    liquidacion: Boolean(Number(r.liquidacion)), venta_cancelada: Boolean(Number(r.venta_cancelada)),
-  })) as AbonoListado[];
 }
 
 export async function getDashboardStats() {
