@@ -19,7 +19,7 @@ declare global {
 
 // El host remoto de Hostinger falla de forma intermitente al abrir conexiones
 // nuevas (ETIMEDOUT / ENETUNREACH), incluso con la red del servidor en buen
-// estado. Estos códigos son transitorios: reintentar una vez basta.
+// estado. Estos códigos son transitorios: reintentar una vez basta (ver withConnectionRetry).
 const RETRYABLE_CODES = new Set([
   'ETIMEDOUT',
   'ECONNRESET',
@@ -34,18 +34,43 @@ function isRetryable(err: unknown): boolean {
   return code != null && RETRYABLE_CODES.has(code);
 }
 
+// Solo las lecturas se pueden repetir sin riesgo: si se corta la conexión después de mandar un
+// INSERT o UPDATE, no se sabe si se aplicó, y repetirlo podría guardarlo dos veces.
+function esLectura(args: unknown[]): boolean {
+  const sql = typeof args[0] === 'string' ? args[0] : (args[0] as { sql?: string } | undefined)?.sql ?? '';
+  return /^\s*(SELECT|SHOW)\b/i.test(sql);
+}
+
+async function unaVezMas<T>(fn: () => Promise<T>): Promise<T> {
+  try {
+    return await fn();
+  } catch (err) {
+    if (!isRetryable(err)) throw err;
+    return await fn();
+  }
+}
+
+/**
+ * Pool que reintenta una vez los fallos transitorios. Conseguir la conexión siempre se reintenta
+ * (todavía no se ha mandado nada); la consulta, solo si es una lectura.
+ */
 function withConnectionRetry(rawPool: mysql.Pool): mysql.Pool {
+  const conectar = () => unaVezMas(() => rawPool.getConnection());
+
   return new Proxy(rawPool, {
     get(target, prop, receiver) {
+      if (prop === 'getConnection') return conectar;
       if (prop === 'query' || prop === 'execute') {
-        const original = (Reflect.get(target, prop, target) as (...a: unknown[]) => Promise<unknown>).bind(target);
-        return async (...args: unknown[]) => {
-          try {
-            return await original(...args);
-          } catch (err) {
-            if (!isRetryable(err)) throw err;
-            return await original(...args);
-          }
+        return (...args: unknown[]) => {
+          const correr = async () => {
+            const conn = await conectar();
+            try {
+              return await (conn[prop] as (...a: unknown[]) => Promise<unknown>).apply(conn, args);
+            } finally {
+              conn.release();
+            }
+          };
+          return esLectura(args) ? unaVezMas(correr) : correr();
         };
       }
       return Reflect.get(target, prop, receiver);

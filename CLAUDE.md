@@ -24,9 +24,9 @@ Database (MySQL, via `mysql2`). Scripts read `.env.local` first, falling back to
 
 ```bash
 pnpm db:schema    # run migrations only (database/migrations/*.sql, in order)
-pnpm db:seed      # run database/seed.sql only
-pnpm db:setup     # schema + seed (default when no flag is passed)
-node scripts/create-admin.mjs   # create an admin user directly in the DB
+pnpm db:seed      # run database/seed.sql only (fake data; refused unless the DB is local or named *_test)
+pnpm db:setup     # schema + seed (same restriction)
+node scripts/create-admin.mjs tu@correo.com   # create an admin user; asks for the password
 ```
 
 Required env vars (see `.env`): `JWT_SECRET`, `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, `DB_NAME`.
@@ -57,8 +57,9 @@ calls `revalidatePath` after writing. Follow this same pattern for new actions: 
 
 **`src/lib/db.ts`**: single `mysql2` pool, stashed on `global` in dev to survive HMR (a fresh pool would be
 created per dev-reload otherwise, exhausting `max_connections`). The pool is wrapped in a `Proxy` that
-retries `query`/`execute` once on transient connection errors (`ETIMEDOUT`, `ECONNRESET`, etc.) — the remote
-Hostinger DB host has intermittent connection failures. Always import the default export from `@/lib/db`;
+retries once on transient connection errors (`ETIMEDOUT`, `ECONNRESET`, etc.) — the remote Hostinger DB host
+has intermittent connection failures. Getting a connection is always retried; a statement only if it is a
+`SELECT`/`SHOW`, because a lost INSERT/UPDATE may have been applied. Always import the default export from `@/lib/db`;
 don't create new pools/connections elsewhere.
 
 **Auth** (`src/lib/auth.ts` + `src/middleware.ts`): JWT (via `jose`) stored in the `pos_session` cookie,

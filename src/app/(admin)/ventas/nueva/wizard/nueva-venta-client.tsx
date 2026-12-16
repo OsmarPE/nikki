@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useTransition, useCallback } from 'react';
+import { useState, useEffect, useRef, useTransition, useCallback } from 'react';
 import { useForm } from 'react-hook-form';
 import { toast } from 'sonner';
 import { useRouter } from 'next/navigation';
@@ -22,7 +22,7 @@ import { FormField } from '@/components/ui/form-field';
 import { PaginationControls } from '@/components/ui/pagination-controls';
 import { cn } from '@/lib/utils';
 import { tienePunteroFino } from '@/lib/dispositivo';
-import { formatCurrency } from '@/lib/utils';
+import { centavos, formatCurrency } from '@/lib/utils';
 import { nuevaClaveOperacion } from '@/lib/clave-operacion';
 import { calcularCarrito, calcularCandidatosDescuento } from '@/lib/promocion';
 import { procesarVenta, type NotaParaSustituir } from '@/actions/ventas';
@@ -992,7 +992,12 @@ function NuevoClienteModal({
 }
 
 // ─── Tarjeta de producto (grilla del buscador) ─────────────────────────────────
-function TarjetaProducto({ p, onClick }: { p: Producto; onClick: () => void }) {
+function TarjetaProducto({ p, enCarrito, onClick }: {
+  p: Producto;
+  /** Piezas de este producto que ya están en el carrito. */
+  enCarrito: number;
+  onClick: () => void;
+}) {
   const precio = p.precio_descuento ?? p.precio;
   const stock  = Number(p.stock ?? 0);
   const sinStock = stock <= 0;
@@ -1001,7 +1006,8 @@ function TarjetaProducto({ p, onClick }: { p: Producto; onClick: () => void }) {
       onClick={onClick}
       disabled={sinStock}
       className={cn(
-        'group flex flex-col text-left rounded-xl border border-border bg-background overflow-hidden transition-all',
+        'group flex flex-col text-left rounded-xl border bg-background overflow-hidden transition-all',
+        enCarrito > 0 ? 'border-foreground' : 'border-border',
         sinStock
           ? 'opacity-50 cursor-not-allowed'
           : 'hover:border-foreground/30 hover:shadow-md cursor-pointer',
@@ -1035,6 +1041,11 @@ function TarjetaProducto({ p, onClick }: { p: Producto; onClick: () => void }) {
             Oferta
           </Badge>
         )}
+        {enCarrito > 0 && (
+          <Badge className="absolute bottom-2 right-2 text-[10px] h-5 px-1.5 shadow-sm tabular-nums">
+            {enCarrito} en el carrito
+          </Badge>
+        )}
       </div>
 
       {/* Info */}
@@ -1058,11 +1069,14 @@ function TarjetaProducto({ p, onClick }: { p: Producto; onClick: () => void }) {
 const PRODUCTOS_POR_PAGINA = 15;
 
 function BuscadorProductos({
-  open, onClose, onAgregar, ajustarStock,
+  open, onClose, onAgregar, enCarrito, ajustarStock,
 }: {
   open: boolean;
   onClose: () => void;
+  /** Agrega una pieza. El buscador se queda abierto para seguir agregando. */
   onAgregar: (p: Producto) => void;
+  /** Piezas en el carrito por id de producto. */
+  enCarrito: Map<number, number>;
   /** Cambio de productos: suma al stock las piezas que ya tiene apartadas la nota. */
   ajustarStock?: (p: Producto) => Producto;
 }) {
@@ -1094,16 +1108,25 @@ function BuscadorProductos({
     setPage(0);
   }
 
+  const inputRef = useRef<HTMLInputElement>(null);
+  const piezas = Array.from(enCarrito.values()).reduce((s, n) => s + n, 0);
+
   function seleccionar(p: Producto) {
     onAgregar(p);
+    // Deja el texto seleccionado: lo siguiente que se escriba reemplaza la búsqueda anterior.
+    if (tienePunteroFino()) inputRef.current?.select();
+  }
+
+  function cerrar() {
     setQuery('');
     setPage(0);
+    onClose();
   }
 
   const totalPages = Math.max(1, Math.ceil(total / PRODUCTOS_POR_PAGINA));
 
   return (
-    <DialogPrimitive.Root open={open} onOpenChange={v => { if (!v) { setQuery(''); setPage(0); onClose(); } }}>
+    <DialogPrimitive.Root open={open} onOpenChange={v => { if (!v) cerrar(); }}>
       <DialogPrimitive.Portal>
         <DialogPrimitive.Backdrop className="fixed inset-0 z-50 bg-black/30 backdrop-blur-sm duration-100 data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0" />
         <DialogPrimitive.Popup
@@ -1124,6 +1147,7 @@ function BuscadorProductos({
               <div className="relative mt-3 max-w-md">
                 <Search size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-muted-foreground" />
                 <Input
+                  ref={inputRef}
                   autoFocus={tienePunteroFino()}
                   placeholder="Nombre o SKU del producto…"
                   value={query}
@@ -1166,7 +1190,7 @@ function BuscadorProductos({
             ) : (
               <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4">
                 {items.map(p => (
-                  <TarjetaProducto key={p.id} p={p} onClick={() => seleccionar(p)} />
+                  <TarjetaProducto key={p.id} p={p} enCarrito={enCarrito.get(p.id) ?? 0} onClick={() => seleccionar(p)} />
                 ))}
               </div>
             )}
@@ -1187,6 +1211,14 @@ function BuscadorProductos({
               />
             </div>
           )}
+
+          {/* Contador: el buscador no se cierra solo al agregar */}
+          <div className="flex items-center justify-between gap-4 px-6 py-3.5 border-t border-border/60 shrink-0">
+            <p className="text-sm text-muted-foreground" aria-live="polite">
+              {piezas === 0 ? 'Carrito vacío' : `${piezas} ${piezas === 1 ? 'pieza' : 'piezas'} en el carrito`}
+            </p>
+            <Button type="button" onClick={cerrar}>Listo</Button>
+          </div>
         </DialogPrimitive.Popup>
       </DialogPrimitive.Portal>
     </DialogPrimitive.Root>
@@ -1362,10 +1394,23 @@ export default function NuevaVentaClient({
   }
 
   // ── Validación por paso ────────────────────────────────────────────────────
+  // Lo que impide cobrar, dicho en el paso de pago y no hasta confirmar.
+  const porPagar = Math.max(0, centavos(carrito.total) - centavos(abonadoPrevio));
+  const faltaCliente = tipoVenta === 'credito' && !cliente;
+  const errorPago =
+    faltaCliente
+      ? 'Una venta a crédito necesita un cliente.'
+    : tipoVenta === 'credito' && Number(abonoInicialMonto) < 0
+      ? 'El abono no puede ser negativo.'
+    : tipoVenta === 'credito' && centavos(Number(abonoInicialMonto)) > porPagar
+      ? `El abono es mayor a lo que falta por pagar (${formatCurrency(porPagar / 100)}).`
+    : tipoVenta === 'contado' && metodo === 'efectivo' && montoRecibido !== '' && centavos(Number(montoRecibido)) < centavos(carrito.total)
+      ? 'El efectivo recibido no alcanza para el total. Corrige el monto o déjalo vacío.'
+    : null;
   const puedeSiguiente =
     (paso === 1 && lineas.length > 0) ||
     (paso === 2 && (tipoVenta !== 'credito' || cliente !== null)) ||
-    paso === 3 ||
+    (paso === 3 && errorPago === null) ||
     paso === 4;
 
   // ── Pantalla éxito ─────────────────────────────────────────────────────────
@@ -1501,6 +1546,15 @@ export default function NuevaVentaClient({
         </div>
       )}
 
+      {paso >= 3 && errorPago && !incierta && (
+        <div role="alert" className="flex items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+          <p>{errorPago}</p>
+          {faltaCliente && (
+            <Button variant="outline" size="sm" onClick={() => setPaso(2)} disabled={pending}>Elegir cliente</Button>
+          )}
+        </div>
+      )}
+
       {/* Navegación */}
       <div className="flex items-center justify-between border-t border-border pt-4">
         <Button variant="outline" onClick={() => setPaso(p => p - 1)} disabled={paso === 1 || pending || incierta}>
@@ -1523,7 +1577,7 @@ export default function NuevaVentaClient({
             <ArrowRight size={13} />
           </Button>
         ) : (
-          <Button variant="default" onClick={confirmar} disabled={pending || lineas.length === 0 || faltaParaAbonado > 0}>
+          <Button variant="default" onClick={confirmar} disabled={pending || lineas.length === 0 || faltaParaAbonado > 0 || (errorPago !== null && !incierta)}>
             {pending ? 'Procesando…' : incierta ? 'Reintentar' : sustituir ? 'Confirmar cambio' : 'Confirmar venta'}
           </Button>
         )}
@@ -1533,7 +1587,8 @@ export default function NuevaVentaClient({
       <BuscadorProductos
         open={modalProductos}
         onClose={() => setModalProductos(false)}
-        onAgregar={p => { agregarProducto(p); setModalProductos(false); }}
+        onAgregar={agregarProducto}
+        enCarrito={new Map(lineas.map(l => [l.producto.id, l.cantidad]))}
         ajustarStock={sustituir ? ajustarStock : undefined}
       />
       <NuevoClienteModal

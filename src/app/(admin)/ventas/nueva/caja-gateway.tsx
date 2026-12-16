@@ -369,14 +369,8 @@ export default function CajaGateway({ sesionInicial, destino = '/ventas/nueva/wi
 }) {
   const router = useRouter();
   const [sesion] = useState(sesionInicial);
-  const [listo, setListo] = useState(false);
-
-  if (listo) {
-    router.push(destino);
-    return null;
-  }
 
   if (!sesion) return <SinCaja onAbierta={() => window.location.reload()} />;
 
-  return <CajaAbierta sesion={sesion} onContinuar={() => setListo(true)} />;
+  return <CajaAbierta sesion={sesion} onContinuar={() => router.push(destino)} />;
 }

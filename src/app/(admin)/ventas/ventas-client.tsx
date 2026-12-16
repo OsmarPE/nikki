@@ -107,12 +107,17 @@ function buildColumns(router: ReturnType<typeof useRouter>): ColumnDef<Venta>[] 
     // Contado: el total de la venta. Apartado: lo abonado el día de su último abono.
     id: 'total',
     accessorFn: montoFila,
-    header: 'Total de venta',
+    header: 'Venta o abono',
     cell: ({ row }) => row.original.estado === 'cancelada' ? (
       // Nota cancelada: no cuenta como venta; se ve su total tachado.
       <span className="tabular-nums text-muted-foreground line-through">{formatCurrency(Number(row.original.total))}</span>
     ) : (
-      <span className="font-semibold tabular-nums">{formatCurrency(montoFila(row.original))}</span>
+      <div className="tabular-nums">
+        <span className="font-semibold">{formatCurrency(montoFila(row.original))}</span>
+        {row.original.tipo_venta === 'credito' && (
+          <p className="text-[11px] text-muted-foreground">de {formatCurrency(Number(row.original.total))}</p>
+        )}
+      </div>
     ),
   },
   {
