@@ -11,6 +11,8 @@ import type { SesionCaja } from '@/types';
 // ─── Tipos extendidos ─────────────────────────────────────────────────────────
 export interface SesionCajaDetalle extends SesionCaja {
   usuario_nombre: string;
+  /** Solo en getSesionesCaja. */
+  cerrada_por_nombre?: string | null;
   total_ventas: number;
   monto_efectivo: number;
   monto_transferencia: number;
@@ -112,6 +114,7 @@ export async function abrirCaja(saldoInicial: number) {
 }
 
 // ─── Cerrar caja ──────────────────────────────────────────────────────────────
+// Cada quien cierra la suya; un administrador puede cerrar la de cualquiera (cerrada_por guarda quién).
 export async function cerrarCaja(sesionId: number, saldoDeclarado: number) {
   const session = await getSession();
   if (!session) return { error: 'Sin sesión.' };
@@ -123,11 +126,10 @@ export async function cerrarCaja(sesionId: number, saldoDeclarado: number) {
     // Las ventas, abonos y devoluciones bloquean esta misma fila (bloquearCaja en ventas.ts): el
     // corte espera a las que van a medias y las siguientes ya encuentran la caja cerrada.
     const [rows] = await conn.query<RowDataPacket[]>(
-      `SELECT * FROM sesiones_caja WHERE id = ? AND usuario_id = ? FOR UPDATE`,
-      [sesionId, session.sub]
+      `SELECT * FROM sesiones_caja WHERE id = ? FOR UPDATE`, [Number(sesionId)]
     );
     const sesion = rows[0] as SesionCaja | undefined;
-    if (!sesion) {
+    if (!sesion || (session.rol !== 'admin' && Number(sesion.usuario_id) !== Number(session.sub))) {
       await conn.rollback();
       return { error: 'Sesión no encontrada.' };
     }
@@ -161,9 +163,9 @@ export async function cerrarCaja(sesionId: number, saldoDeclarado: number) {
     await conn.query(
       `UPDATE sesiones_caja
        SET estado = 'cerrada', fecha_cierre = NOW(),
-           saldo_final_esperado = ?, saldo_final_declarado = ?, diferencia = ?
+           saldo_final_esperado = ?, saldo_final_declarado = ?, diferencia = ?, cerrada_por = ?
        WHERE id = ?`,
-      [esperado, saldoDeclarado, diferencia, sesionId]
+      [esperado, saldoDeclarado, diferencia, session.sub, sesionId]
     );
     await conn.commit();
     revalidatePath('/caja');
@@ -187,12 +189,14 @@ export async function getSesionesCaja(filtro?: {
 
   const where = filtro?.solo_hoy
     ? `WHERE DATE(sc.fecha_apertura - INTERVAL 6 HOUR) = ?`
-    : `WHERE sc.fecha_apertura >= DATE_SUB(NOW(), INTERVAL 30 DAY)`;
+    // Las que siguen abiertas salen siempre, aunque tengan meses: hay que cerrarlas.
+    : `WHERE sc.fecha_apertura >= DATE_SUB(NOW(), INTERVAL 30 DAY) OR sc.estado = 'abierta'`;
 
   const [rows] = await pool.query<RowDataPacket[]>(`
     SELECT
       sc.*,
       u.nombre                                                            AS usuario_nombre,
+      (SELECT nombre FROM usuarios WHERE id = sc.cerrada_por)             AS cerrada_por_nombre,
       COALESCE(SUM(CASE WHEN v.tipo_venta = 'contado' THEN v.total ELSE 0 END), 0)
         + COALESCE((SELECT SUM(a.monto) FROM abonos a WHERE a.sesion_caja_id = sc.id), 0)                                     AS total_ventas,
       COALESCE(SUM(CASE WHEN v.metodo_pago = 'efectivo'      THEN v.total ELSE 0 END), 0)

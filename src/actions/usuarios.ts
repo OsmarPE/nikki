@@ -121,7 +121,7 @@ export async function eliminarUsuario(id: number) {
 
   const [[ventas], [cajas], [movs]] = await Promise.all([
     pool.query<RowDataPacket[]>(`SELECT COUNT(*) AS n FROM ventas WHERE usuario_id = ?`, [id]),
-    pool.query<RowDataPacket[]>(`SELECT COUNT(*) AS n FROM sesiones_caja WHERE usuario_id = ?`, [id]),
+    pool.query<RowDataPacket[]>(`SELECT COUNT(*) AS n FROM sesiones_caja WHERE usuario_id = ? OR cerrada_por = ?`, [id, id]),
     pool.query<RowDataPacket[]>(`SELECT COUNT(*) AS n FROM movimientos_inventario WHERE usuario_id = ?`, [id]),
   ]);
   const tieneHistorial = [ventas, cajas, movs].some(r => Number(r[0].n) > 0);

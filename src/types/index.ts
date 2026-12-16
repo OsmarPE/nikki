@@ -81,6 +81,8 @@ export interface SesionCaja {
   saldo_final_declarado: number | null;
   diferencia: number | null;
   estado: 'abierta' | 'cerrada';
+  /** Migración 011. Quién hizo el corte; NULL si sigue abierta o es anterior a la migración. */
+  cerrada_por?: number | null;
 }
 
 export interface Venta {

@@ -95,7 +95,9 @@ module/route, update `Modulo`, `MODULOS`, and `MODULO_RUTA` together, and keep t
 
 **Caja vs. permiso `caja`**: selling and collecting abonos only require `ventas:crear` — the vendedor opens
 their own caja session from "Nueva venta" or from the abono modal (`abrirCaja` doesn't check the `caja`
-permission). The `caja` permission only gates the `/caja` screen (history and cortes).
+permission). The `caja` permission only gates the `/caja` screen (history and cortes). Each person closes their
+own caja; an admin can close anyone's from `/caja`, and `sesiones_caja.cerrada_por` (migration 011) records who
+did the corte. Cajas still open are always listed there, whatever their date.
 
 **Precios en `procesarVenta`**: the browser only sends `producto_id` and `cantidad`. Prices, marca (which
 decides the promo), `activo` and stock are read from the DB with the rows locked. The client also sends

@@ -1,19 +1,22 @@
 'use client';
 
-import { useState, useMemo } from 'react';
+import { useState } from 'react';
+import { useRouter } from 'next/navigation';
 import { usePagination } from '@/hooks/use-pagination';
 import { PaginationControls } from '@/components/ui/pagination-controls';
 import {
   Banknote, CreditCard, ArrowRightLeft, TrendingUp,
   CheckCircle2, AlertCircle, AlertTriangle, Clock, Users, Hash,
-  ChevronDown, ChevronRight,
+  ChevronDown, ChevronRight, LockKeyhole,
 } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 import { Separator } from '@/components/ui/separator';
+import { Button } from '@/components/ui/button';
+import { CerrarCajaSheet } from '@/components/ui-custom/cerrar-caja-sheet';
 import { Text } from '@/components/ui/text';
-import { cn, formatCurrency, formatDate, formatTime, formatDateTime } from '@/lib/utils';
+import { cn, formatCurrency, formatDate, formatTime, toLocalDateKey, todayLocal } from '@/lib/utils';
 import type { SesionCajaDetalle } from '@/actions/caja';
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -31,6 +34,14 @@ function duracion(apertura: Date | string, cierre: Date | string | null): string
   const m   = Math.floor((ms % 3_600_000) / 60_000);
   return h > 0 ? `${h}h ${m}m` : `${m}m`;
 }
+
+/** ¿Es del día de hoy en México? */
+function esDeHoy(v: Date | string): boolean {
+  return toLocalDateKey(v) === todayLocal();
+}
+
+/** La hora; si no fue hoy, con la fecha. */
+const cuando = (v: Date | string) => esDeHoy(v) ? formatTime(v) : `${formatDate(v)} ${formatTime(v)}`;
 
 const UMBRAL_ALERTA_HORAS = 12;
 
@@ -67,7 +78,11 @@ function KpiCard({
 }
 
 // ─── Fila expandible de sesión ────────────────────────────────────────────────
-function FilaSesion({ s }: { s: SesionCajaDetalle }) {
+function FilaSesion({ s, onCerrar }: {
+  s: SesionCajaDetalle;
+  /** Solo administradores: abre el corte de esta caja. */
+  onCerrar?: () => void;
+}) {
   const [open, setOpen] = useState(false);
   const abierta    = s.estado === 'abierta';
   const diferencia = Number(s.diferencia ?? 0);
@@ -76,9 +91,10 @@ function FilaSesion({ s }: { s: SesionCajaDetalle }) {
   return (
     <div className="border-b border-border/50 last:border-0">
       {/* Fila principal */}
+      <div className="flex items-center">
       <button
         onClick={() => setOpen(v => !v)}
-        className="w-full flex items-center gap-4 px-4 py-3 text-left hover:bg-muted/30 transition-colors"
+        className="flex-1 min-w-0 flex items-center gap-4 px-4 py-3 text-left hover:bg-muted/30 transition-colors"
       >
         {/* Estado */}
         <div className="shrink-0">
@@ -109,8 +125,8 @@ function FilaSesion({ s }: { s: SesionCajaDetalle }) {
             )}
           </div>
           <p className={cn('text-[11px] mt-0.5', vencida ? 'text-amber-700 font-medium' : 'text-muted-foreground')}>
-            Apertura {formatTime(s.fecha_apertura)}
-            {s.fecha_cierre && ` · Cierre ${formatTime(s.fecha_cierre)}`}
+            Apertura {cuando(s.fecha_apertura)}
+            {s.fecha_cierre && ` · Cierre ${cuando(s.fecha_cierre)}`}
             {' · '}{duracion(s.fecha_apertura, s.fecha_cierre)}
             {vencida && ' · lleva demasiado tiempo abierta'}
           </p>
@@ -137,6 +153,15 @@ function FilaSesion({ s }: { s: SesionCajaDetalle }) {
           {open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
         </div>
       </button>
+      {abierta && onCerrar && (
+        <Button
+          variant="outline" size="sm" className="mr-4 shrink-0"
+          aria-label={`Cerrar la caja de ${s.usuario_nombre}`} onClick={onCerrar}
+        >
+          <LockKeyhole size={13} /> Cerrar
+        </Button>
+      )}
+      </div>
 
       {/* Detalle expandido */}
       {open && (
@@ -195,8 +220,9 @@ function FilaSesion({ s }: { s: SesionCajaDetalle }) {
           )}
 
           <p className="text-[11px] text-muted-foreground mt-3">
-            Apertura: {formatTime(s.fecha_apertura)}
-            {s.fecha_cierre && ` · Cierre: ${formatTime(s.fecha_cierre)}`}
+            Apertura: {cuando(s.fecha_apertura)}
+            {s.fecha_cierre && ` · Cierre: ${cuando(s.fecha_cierre)}`}
+            {s.cerrada_por != null && Number(s.cerrada_por) !== Number(s.usuario_id) && ` · La cerró ${s.cerrada_por_nombre}`}
           </p>
         </div>
       )}
@@ -208,23 +234,20 @@ function FilaSesion({ s }: { s: SesionCajaDetalle }) {
 interface Props {
   sesiones: SesionCajaDetalle[];
   resumen: Record<string, number | string> | null;
+  usuarioActualId: number;
+  esAdmin: boolean;
 }
 
-export default function CajaClient({ sesiones, resumen }: Props) {
+export default function CajaClient({ sesiones, resumen, usuarioActualId, esAdmin }: Props) {
+  const router = useRouter();
+  // Aquí y no en la fila: al cerrarse, la caja puede cambiar de pestaña y la fila se desmonta.
+  const [cerrando, setCerrando] = useState<SesionCajaDetalle | null>(null);
   const [tab, setTab] = useState<'hoy' | 'historial'>('hoy');
 
-  // Comparar usando fecha local de la zona de la app (no UTC)
-  const todayStr = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Mexico_City' });
-
-  const hoy      = useMemo(() => sesiones.filter(s => {
-    const localStr = toDate(s.fecha_apertura).toLocaleDateString('en-CA', { timeZone: 'America/Mexico_City' });
-    return localStr === todayStr;
-  }), [sesiones, todayStr]);
-
-  const historial = useMemo(() => sesiones.filter(s => {
-    const localStr = toDate(s.fecha_apertura).toLocaleDateString('en-CA', { timeZone: 'America/Mexico_City' });
-    return localStr !== todayStr;
-  }), [sesiones, todayStr]);
+  // "Hoy" incluye las cajas de otros días que siguen abiertas, para que se vean y se cierren.
+  const enHoy     = (s: SesionCajaDetalle) => s.estado === 'abierta' || esDeHoy(s.fecha_apertura);
+  const hoy       = sesiones.filter(enHoy);
+  const historial = sesiones.filter(s => !enHoy(s));
 
   const lista = tab === 'hoy' ? hoy : historial;
   const { paged: mostradas, ...pag } = usePagination(lista, { pageSize: 15 });
@@ -311,7 +334,9 @@ export default function CajaClient({ sesiones, resumen }: Props) {
               }
             </div>
           ) : (
-            mostradas.map(s => <FilaSesion key={s.id} s={s} />)
+            mostradas.map(s => (
+              <FilaSesion key={s.id} s={s} onCerrar={esAdmin ? () => setCerrando(s) : undefined} />
+            ))
           )}
         </div>
         {pag.totalPages > 1 && (
@@ -329,6 +354,17 @@ export default function CajaClient({ sesiones, resumen }: Props) {
           </div>
         )}
       </Card>
+
+      {cerrando && (
+        <CerrarCajaSheet
+          key={cerrando.id}
+          open
+          sesion={cerrando}
+          deOtraPersona={Number(cerrando.usuario_id) !== usuarioActualId}
+          onClose={() => setCerrando(null)}
+          onCerrada={() => router.refresh()}
+        />
+      )}
     </div>
   );
 }
