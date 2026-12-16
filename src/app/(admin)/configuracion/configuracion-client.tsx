@@ -6,7 +6,7 @@ import { toast } from 'sonner';
 import { ColumnDef } from '@tanstack/react-table';
 import {
   MoreHorizontalIcon, PencilIcon, KeyRound, Ban, CheckCircle2,
-  Plus, ShieldCheck, Database, Download, UserRound, Lock, TriangleAlert, Trash2, Sparkles, Type,
+  Plus, ShieldCheck, Database, Download, UserRound, Lock, Trash2, Type,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -31,7 +31,6 @@ import {
   crearUsuario, actualizarUsuario, resetearPasswordUsuario, cambiarActivoUsuario,
   eliminarUsuario, getPermisosUsuario, guardarPermisosUsuario,
 } from '@/actions/usuarios';
-import { borrarDatosNegocio, cargarDatosMuestra } from '@/actions/mantenimiento';
 import {
   zodResolver, usuarioSchema, usuarioEditSchema, passwordSchema,
   type UsuarioFormValues, type UsuarioEditFormValues, type PasswordFormValues,
@@ -229,13 +228,10 @@ export default function ConfiguracionClient({ usuarios: initial, usuarioActualId
   const [eliminarTarget, setEliminarTarget] = useState<Usuario | null>(null);
   const [pending, startTransition] = useTransition();
   const [descargando, setDescargando] = useState(false);
-  const [tab, setTab] = useState<'usuarios' | 'apariencia' | 'respaldo' | 'datos'>('usuarios');
+  const [tab, setTab] = useState<'usuarios' | 'apariencia' | 'respaldo'>('usuarios');
   const [permisosTarget, setPermisosTarget] = useState<Usuario | null>(null);
   const [permisosValores, setPermisosValores] = useState<PermisosMap>({});
   const [permisosCargando, setPermisosCargando] = useState(false);
-  const [confirmMuestra, setConfirmMuestra] = useState(false);
-  const [confirmBorrar, setConfirmBorrar] = useState(false);
-  const [textoConfirmBorrar, setTextoConfirmBorrar] = useState('');
 
   function abrirCrear() { setSheet({ modo: 'crear' }); }
   function abrirEditar(usuario: Usuario) { setSheet({ modo: 'editar', usuario }); }
@@ -326,27 +322,6 @@ export default function ConfiguracionClient({ usuarios: initial, usuarioActualId
       toast.success('Respaldo descargado.');
     } catch { toast.error('Error de red al generar el respaldo.'); }
     finally { setDescargando(false); }
-  }
-
-  function handleCargarMuestra() {
-    startTransition(async () => {
-      const r = await cargarDatosMuestra();
-      if (r?.error) { toast.error(r.error); return; }
-      toast.success('Datos de muestra cargados.');
-      setConfirmMuestra(false);
-      reload();
-    });
-  }
-
-  function handleBorrarDatos() {
-    startTransition(async () => {
-      const r = await borrarDatosNegocio();
-      if (r?.error) { toast.error(r.error); return; }
-      toast.success('Datos de negocio borrados. Usuarios y permisos se conservaron.');
-      setConfirmBorrar(false);
-      setTextoConfirmBorrar('');
-      reload();
-    });
   }
 
   const columns = useMemo<ColumnDef<Usuario>[]>(() => [
@@ -450,12 +425,11 @@ export default function ConfiguracionClient({ usuarios: initial, usuarioActualId
         <Text variant="description">Administra usuarios, permisos y el respaldo de la base de datos</Text>
       </div>
 
-      <Tabs value={tab} onValueChange={v => setTab(v as 'usuarios' | 'apariencia' | 'respaldo' | 'datos')}>
+      <Tabs value={tab} onValueChange={v => setTab(v as 'usuarios' | 'apariencia' | 'respaldo')}>
         <TabsList>
           <TabsTrigger value="usuarios"><ShieldCheck size={13} className="mr-1.5" />Usuarios y permisos</TabsTrigger>
           <TabsTrigger value="apariencia"><Type size={13} className="mr-1.5" />Apariencia</TabsTrigger>
           <TabsTrigger value="respaldo"><Database size={13} className="mr-1.5" />Respaldo</TabsTrigger>
-          <TabsTrigger value="datos"><TriangleAlert size={13} className="mr-1.5" />Datos</TabsTrigger>
         </TabsList>
 
         <TabsContent value="usuarios" className="space-y-4 pt-4">
@@ -491,48 +465,6 @@ export default function ConfiguracionClient({ usuarios: initial, usuarioActualId
             <Button className="mt-4" size="sm" onClick={handleDescargarBackup} disabled={descargando}>
               <Download size={14} className="mr-1.5" />
               {descargando ? 'Generando…' : 'Descargar respaldo'}
-            </Button>
-          </Card>
-        </TabsContent>
-
-        <TabsContent value="datos" className="space-y-4 pt-4 max-w-xl">
-          <Card className="p-6">
-            <div className="flex items-start gap-4">
-              <div className="h-10 w-10 rounded-lg bg-muted flex items-center justify-center shrink-0">
-                <Sparkles size={18} className="text-muted-foreground" />
-              </div>
-              <div className="flex-1 space-y-1">
-                <h3 className="text-sm font-semibold">Cargar datos de muestra</h3>
-                <p className="text-xs text-muted-foreground leading-relaxed">
-                  Inserta clientes, categorías, marcas, productos y algunas ventas de ejemplo
-                  para probar el sistema. No toca usuarios ni permisos.
-                </p>
-              </div>
-            </div>
-            <Button className="mt-4" size="sm" variant="outline" onClick={() => setConfirmMuestra(true)}>
-              <Sparkles size={14} className="mr-1.5" />
-              Cargar datos de muestra
-            </Button>
-          </Card>
-
-          <Card className="p-6 border-destructive/30">
-            <div className="flex items-start gap-4">
-              <div className="h-10 w-10 rounded-lg bg-destructive/10 flex items-center justify-center shrink-0">
-                <TriangleAlert size={18} className="text-destructive" />
-              </div>
-              <div className="flex-1 space-y-1">
-                <h3 className="text-sm font-semibold">Borrar todos los datos de negocio</h3>
-                <p className="text-xs text-muted-foreground leading-relaxed">
-                  Elimina permanentemente productos, categorías, marcas, colecciones, clientes,
-                  inventario, ventas y sesiones de caja. <strong>No se puede deshacer.</strong> Los
-                  usuarios y sus permisos NO se tocan — nadie pierde su cuenta.
-                  Descarga un respaldo antes si quieres poder recuperar algo después.
-                </p>
-              </div>
-            </div>
-            <Button className="mt-4" size="sm" variant="destructive" onClick={() => setConfirmBorrar(true)}>
-              <Trash2 size={14} className="mr-1.5" />
-              Borrar todos los datos de negocio
             </Button>
           </Card>
         </TabsContent>
@@ -633,57 +565,6 @@ export default function ConfiguracionClient({ usuarios: initial, usuarioActualId
         onConfirm={handleEliminarUsuario}
         pending={pending}
       />
-
-      {/* Confirmar carga de datos de muestra */}
-      <ConfirmDialog
-        open={confirmMuestra}
-        onOpenChange={setConfirmMuestra}
-        title="Cargar datos de muestra"
-        description="Se insertarán clientes, productos, categorías y ventas de ejemplo. No afecta a los usuarios. Si ya hay productos o clientes con esos mismos nombres, la operación fallará — borra los datos de negocio primero si quieres empezar limpio."
-        confirmLabel="Cargar datos"
-        onConfirm={handleCargarMuestra}
-        pending={pending}
-      />
-
-      {/* Confirmar borrado de datos de negocio — requiere escribir BORRAR */}
-      <Dialog open={confirmBorrar} onOpenChange={open => { setConfirmBorrar(open); if (!open) setTextoConfirmBorrar(''); }}>
-        <DialogContent className="max-w-sm">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2 text-destructive">
-              <TriangleAlert size={16} />
-              Borrar todos los datos de negocio
-            </DialogTitle>
-          </DialogHeader>
-          <div className="space-y-3 text-sm">
-            <p className="text-muted-foreground leading-relaxed">
-              Esto borra <strong>permanentemente</strong> productos, categorías, marcas, colecciones,
-              clientes, inventario, ventas y sesiones de caja. No se puede deshacer. Los usuarios y
-              sus permisos se conservan.
-            </p>
-            <p className="text-muted-foreground">
-              Escribe <strong className="text-foreground">BORRAR</strong> para confirmar.
-            </p>
-            <input
-              type="text"
-              value={textoConfirmBorrar}
-              onChange={e => setTextoConfirmBorrar(e.target.value)}
-              placeholder="BORRAR"
-              autoFocus
-              className="w-full h-9 rounded-md border border-border px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
-            />
-          </div>
-          <DialogFooter>
-            <Button variant="ghost" onClick={() => setConfirmBorrar(false)}>Cancelar</Button>
-            <Button
-              variant="destructive"
-              disabled={textoConfirmBorrar !== 'BORRAR' || pending}
-              onClick={handleBorrarDatos}
-            >
-              {pending ? 'Borrando…' : 'Borrar definitivamente'}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
     </div>
   );
 }

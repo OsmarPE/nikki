@@ -49,7 +49,7 @@ there is no separate REST API layer except for a few file-producing endpoints un
   (`@react-pdf/renderer` / `pdf-lib` for PDFs, `exceljs` for spreadsheets).
 
 **Data access — `src/actions/*.ts`**: one file per domain (`productos.ts`, `ventas.ts`, `caja.ts`,
-`inventario.ts`, `clientes.ts`, `catalogos.ts`, `usuarios.ts`, `auth.ts`, `mantenimiento.ts`). All are
+`inventario.ts`, `clientes.ts`, `catalogos.ts`, `usuarios.ts`, `auth.ts`). All are
 `'use server'` files that talk to MySQL directly via raw SQL through the shared pool in `src/lib/db.ts` —
 there is no ORM. Every mutating action re-checks the session and permission itself (see Auth below) and
 calls `revalidatePath` after writing. Follow this same pattern for new actions: get session → check
@@ -102,9 +102,8 @@ decides the promo), `activo` and stock are read from the DB with the rows locked
 returns `preciosActuales` so the wizard can refresh. Never accept prices or totals from the client as data.
 Compare money with `centavos()`, never with raw decimals.
 
-**Respaldo y borrado**: `/api/export/backup` dumps every table in the DB plus its triggers, so new tables are
-included automatically. `borrarDatosNegocio` uses a fixed list (`TABLAS_NEGOCIO`): add any new business table
-there, because the wipe restarts ids and leftover rows would attach to new ones.
+**Respaldo**: `/api/export/backup` dumps every table in the DB plus its triggers, so new tables are
+included automatically. There is no "wipe data" or "load sample data" action in the app, on purpose.
 
 **Claves de operación y bloqueo de caja** (migration 009, `lib/clave-operacion.ts`): the browser generates one
 `clave` per venta or abono and repeats it on every retry. The server stores it in a unique column and, if it
