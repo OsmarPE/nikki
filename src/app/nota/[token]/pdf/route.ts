@@ -3,7 +3,7 @@ import { getVentaDetalle } from '@/lib/venta-detalle';
 import { ventaIdDeToken } from '@/lib/nota-publica';
 import { generarPdfNota } from '@/lib/pdf-nota';
 
-// PDF de la nota por enlace público (botón "Copiar enlace del PDF" y "Descargar" de la página
+// PDF de la nota por enlace público (opción "Copiar enlace del PDF" y "Descargar" de la página
 // /nota/<token>). Sin sesión: solo con el token firmado. Mismo PDF que /api/pdf/[id].
 export async function GET(_request: Request, { params }: { params: Promise<{ token: string }> }) {
   const { token } = await params;

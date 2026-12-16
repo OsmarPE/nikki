@@ -1,4 +1,10 @@
+import { setDefaultAutoSelectFamilyAttemptTimeout } from 'net';
 import mysql from 'mysql2/promise';
+
+// El host de Hostinger resuelve a IPv4 e IPv6, y Node solo espera 250 ms por cada
+// dirección antes de descartarla. Cuando la IPv4 tarda más y no hay salida por IPv6,
+// la conexión falla con ETIMEDOUT aunque `connectTimeout` sea mayor.
+setDefaultAutoSelectFamilyAttemptTimeout(10_000);
 
 // In development, Next.js hot-reloads modules on every save, which would create
 // a brand-new pool (and 10 new connections) each time, exhausting MySQL's

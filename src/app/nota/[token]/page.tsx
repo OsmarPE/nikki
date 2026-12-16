@@ -119,7 +119,7 @@ export default async function NotaPublicaPage({ params }: { params: Promise<{ to
   const activa      = estado === 'apartado' || estado === 'liquidada' || estado === 'pagada';
 
   return (
-    <main className="min-h-dvh bg-[#f6f3f6] px-4 py-6 text-[#1c1a1d]">
+    <main className="min-h-dvh bg-white px-4 py-6 text-[#1c1a1d]">
       <div className="mx-auto max-w-md space-y-3">
         <div className="mb-5"><Logo /></div>
 

@@ -162,3 +162,11 @@
 ::-webkit-scrollbar-thumb:hover {
   background: #b0b0b0; 
 }
+/* Palomita que se dibuja al copiar el enlace de una nota (compartir-nota.tsx). */
+@keyframes palomita-trazo { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+@keyframes palomita-rebote { 0% { transform: scale(0.5); } 60% { transform: scale(1.3); } 100% { transform: scale(1); } }
+.palomita { animation: palomita-rebote 350ms ease-out; }
+.palomita path { stroke-dasharray: 1; animation: palomita-trazo 350ms ease-out; }
+@media (prefers-reduced-motion: reduce) {
+  .palomita, .palomita path { animation: none; }
+}
