@@ -3,11 +3,12 @@
 import { revalidatePath } from 'next/cache';
 import pool from '@/lib/db';
 import { getSession } from '@/lib/auth';
-import { tienePermiso } from '@/lib/permisos';
+import { puedeVerAlguno, tienePermiso } from '@/lib/permisos';
 import type { RowDataPacket } from 'mysql2';
 import type { MovimientoInventario } from '@/types';
 
 export async function getMovimientos(productoId?: number): Promise<MovimientoInventario[]> {
+  if (!puedeVerAlguno(await getSession(), 'inventario', 'productos')) return [];
   const where = productoId ? 'WHERE mi.producto_id = ?' : '';
   const params = productoId ? [productoId] : [];
   const [rows] = await pool.query<RowDataPacket[]>(`
@@ -116,17 +117,19 @@ export async function registrarMovimientosBatch(data: {
 // Solo revierte movimientos manuales (compra/ajuste/devolución). Los de
 // motivo='venta' quedan intocables: son los únicos que genera el flujo de
 // venta (ver actions/ventas.ts) y borrarlos dejaría el Kardex desincronizado
-// de la venta, que seguiría existiendo con su ingreso registrado.
+// de la venta, que seguiría existiendo con su ingreso registrado. Igual las
+// devoluciones de una nota cancelada: esas piezas ya regresaron de verdad.
+// Solo admin: borrar una entrada baja piezas, igual que una salida manual.
 export async function eliminarMovimiento(id: number) {
   const session = await getSession();
-  if (!session || !tienePermiso(session, 'inventario', 'eliminar')) return { error: 'Sin permiso.' };
+  if (session?.rol !== 'admin') return { error: 'Solo un administrador puede eliminar movimientos.' };
 
   const conn = await pool.getConnection();
   try {
     await conn.beginTransaction();
 
     const [movRows] = await conn.query<RowDataPacket[]>(
-      `SELECT producto_id, tipo, cantidad, motivo FROM movimientos_inventario WHERE id = ? FOR UPDATE`,
+      `SELECT producto_id, tipo, cantidad, motivo, referencia FROM movimientos_inventario WHERE id = ? FOR UPDATE`,
       [id]
     );
     const mov = movRows[0];
@@ -137,6 +140,15 @@ export async function eliminarMovimiento(id: number) {
     if (mov.motivo === 'venta') {
       await conn.rollback();
       return { error: 'No se pueden eliminar movimientos de venta.' };
+    }
+    if (mov.motivo === 'devolucion' && mov.referencia) {
+      const [notas] = await conn.query<RowDataPacket[]>(
+        `SELECT id FROM ventas WHERE folio = ? AND estado = 'cancelada'`, [mov.referencia]
+      );
+      if (notas[0]) {
+        await conn.rollback();
+        return { error: `Estas piezas regresaron al cancelar la nota ${mov.referencia}. Si el conteo no cuadra, registra una salida por ajuste.` };
+      }
     }
 
     const [pRows] = await conn.query<RowDataPacket[]>(
@@ -172,12 +184,4 @@ export async function eliminarMovimiento(id: number) {
   } finally {
     conn.release();
   }
-}
-
-export async function getStockProducto(productoId: number): Promise<number> {
-  const [rows] = await pool.query<RowDataPacket[]>(
-    `SELECT stock FROM productos WHERE id = ?`,
-    [productoId]
-  );
-  return Number(rows[0]?.stock ?? 0);
 }

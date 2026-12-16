@@ -1,4 +1,4 @@
-import { getSession } from '@/lib/auth';
+import { exigirSesion } from '@/lib/auth';
 import { getProductos } from '@/actions/productos';
 import { getCategorias } from '@/actions/catalogos';
 import { getMarcas } from '@/actions/catalogos';
@@ -13,7 +13,7 @@ export default async function ProductosPage({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const [session, productos, categorias, marcas, colecciones, sp] = await Promise.all([
-    getSession(),
+    exigirSesion(),
     getProductos(),
     getCategorias(),
     getMarcas(),

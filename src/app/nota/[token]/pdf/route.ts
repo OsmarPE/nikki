@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { getVentaDetalle } from '@/actions/ventas';
+import { getVentaDetalle } from '@/lib/venta-detalle';
 import { ventaIdDeToken } from '@/lib/nota-publica';
 import { generarPdfNota } from '@/lib/pdf-nota';
 

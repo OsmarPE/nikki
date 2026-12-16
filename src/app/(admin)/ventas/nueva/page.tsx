@@ -1,5 +1,5 @@
 import { getSesionAbiertaDetalle } from '@/actions/caja';
-import { getSession } from '@/lib/auth';
+import { exigirSesion } from '@/lib/auth';
 import { tienePermiso } from '@/lib/permisos';
 import CajaGateway from './caja-gateway';
 import { SinPermisoVender } from './sin-permiso';
@@ -9,7 +9,7 @@ export default async function NuevaVentaPage({
 }: {
   searchParams: Promise<{ sustituir?: string }>;
 }) {
-  const [session, sesion, { sustituir }] = await Promise.all([getSession(), getSesionAbiertaDetalle(), searchParams]);
+  const [session, sesion, { sustituir }] = await Promise.all([exigirSesion(), getSesionAbiertaDetalle(), searchParams]);
   const cambiarNota = !!sustituir && /^\d+$/.test(sustituir);
   if (!tienePermiso(session, 'ventas', cambiarNota ? 'editar' : 'crear')) return <SinPermisoVender cambiarNota={cambiarNota} />;
 

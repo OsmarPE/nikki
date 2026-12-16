@@ -1,5 +1,5 @@
 import { notFound } from 'next/navigation';
-import { getSession } from '@/lib/auth';
+import { exigirSesion } from '@/lib/auth';
 import { tienePermiso } from '@/lib/permisos';
 import { getCatalogoItem } from '@/actions/catalogos';
 import { getProductosPorCatalogo } from '@/actions/productos';
@@ -14,7 +14,7 @@ export default async function CatalogoDetallePage({ tipo, params }: {
   if (isNaN(id)) notFound();
 
   const [session, item, productos] = await Promise.all([
-    getSession(),
+    exigirSesion(),
     getCatalogoItem(tipo, id),
     getProductosPorCatalogo(tipo, id),
   ]);

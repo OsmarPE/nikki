@@ -1,12 +1,11 @@
-import { getSession } from '@/lib/auth';
-import { tienePermiso } from '@/lib/permisos';
+import { exigirSesion } from '@/lib/auth';
 import { getMovimientos } from '@/actions/inventario';
 import { getProductos } from '@/actions/productos';
 import InventarioClient from './inventario-client';
 
 export default async function InventarioPage() {
   const [session, movimientos, productos] = await Promise.all([
-    getSession(),
+    exigirSesion(),
     getMovimientos(),
     getProductos(),
   ]);
@@ -15,9 +14,9 @@ export default async function InventarioPage() {
       movimientos={movimientos}
       productos={productos}
       permisos={{
-        eliminar: tienePermiso(session, 'inventario', 'eliminar'),
-        // Salidas manuales (bajar piezas sin venta): solo administradores.
-        salidas: session?.rol === 'admin',
+        // Bajar piezas sin venta (salida manual o borrar una entrada): solo administradores.
+        eliminar: session.rol === 'admin',
+        salidas: session.rol === 'admin',
       }}
     />
   );

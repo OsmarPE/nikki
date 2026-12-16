@@ -3,7 +3,7 @@
 import { revalidatePath } from 'next/cache';
 import pool from '@/lib/db';
 import { getSession } from '@/lib/auth';
-import { tienePermiso } from '@/lib/permisos';
+import { puedeVerAlguno, tienePermiso } from '@/lib/permisos';
 import type { RowDataPacket, ResultSetHeader } from 'mysql2';
 import type { Producto } from '@/types';
 
@@ -15,6 +15,7 @@ const COLUMNAS_PRODUCTO = new Set([
 ]);
 
 export async function getProductos(): Promise<Producto[]> {
+  if (!puedeVerAlguno(await getSession(), 'productos', 'inventario', 'ventas')) return [];
   const [rows] = await pool.query<RowDataPacket[]>(`
     SELECT
       p.*,
@@ -40,6 +41,7 @@ export async function getProductos(): Promise<Producto[]> {
 }
 
 export async function getProducto(id: number): Promise<Producto | null> {
+  if (!puedeVerAlguno(await getSession(), 'productos')) return null;
   const [rows] = await pool.query<RowDataPacket[]>(`
     SELECT p.*, c.nombre AS categoria_nombre, m.nombre AS marca_nombre, col.nombre AS coleccion_nombre
     FROM productos p
@@ -56,6 +58,7 @@ export async function listarProductosPOS(
   page: number,
   pageSize: number,
 ): Promise<{ items: Producto[]; total: number }> {
+  if (!puedeVerAlguno(await getSession(), 'ventas')) return { items: [], total: 0 };
   const trimmed = query.trim();
   const like = trimmed ? `%${trimmed.replace(/[%_\\]/g, '\\$&')}%` : null;
   const offset = Math.max(0, page - 1) * pageSize;

@@ -133,8 +133,8 @@ export async function getPermisosUsuario(usuarioId: number): Promise<PermisosMap
 }
 
 // Los cambios aplican la próxima vez que ese usuario inicie sesión — los
-// permisos viven en el JWT, no se releen de la base en cada request (igual
-// que el rol; ver JWTPayload en lib/auth.ts).
+// permisos viven en el JWT, no se releen de la base en cada request (a
+// diferencia del rol, la contraseña y `activo`; ver getSession en lib/auth.ts).
 export async function guardarPermisosUsuario(usuarioId: number, permisos: PermisosMap) {
   const session = await getSession();
   if (!session || session.rol !== 'admin') return { error: 'Sin permiso.' };

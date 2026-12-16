@@ -1,4 +1,4 @@
-import { getSession } from '@/lib/auth';
+import { exigirSesion } from '@/lib/auth';
 import { redirect } from 'next/navigation';
 import { SidebarInset, SidebarProvider, SidebarTrigger } from '@/components/ui/sidebar';
 import { AppSidebar } from '@/components/app-sidebar';
@@ -6,8 +6,7 @@ import { Separator } from '@/components/ui/separator';
 import { MODULOS, tieneAccesoModulo } from '@/lib/permisos';
 
 export default async function AdminLayout({ children }: { children: React.ReactNode }) {
-  const session = await getSession();
-  if (!session) redirect('/login');
+  const session = await exigirSesion();
 
   const esAdmin = session.rol === 'admin';
   const tieneAlgunAcceso = MODULOS.some(m => tieneAccesoModulo(session, m.key));

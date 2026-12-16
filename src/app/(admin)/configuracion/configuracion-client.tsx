@@ -168,6 +168,7 @@ function PermisosForm({
               <li><b>Ventas › Crear</b> permite vender y cobrar abonos. El vendedor abre su propia caja al hacerlo.</li>
               <li><b>Ventas › Editar</b> permite cancelar apartados (las piezas regresan al inventario) y cambiarles los productos.</li>
               <li><b>Caja</b> solo controla la pantalla de Caja (historial y cortes); no es necesaria para vender.</li>
+              <li><b>Inventario</b>: solo un administrador registra salidas o elimina movimientos, aunque <b>Eliminar</b> esté marcado.</li>
               <li>Los cambios aplican la próxima vez que el usuario <b>cierre sesión y vuelva a entrar</b>.</li>
             </ul>
           </div>
@@ -616,7 +617,7 @@ export default function ConfiguracionClient({ usuarios: initial, usuarioActualId
         open={confirmTarget !== null}
         onOpenChange={open => !open && setConfirmTarget(null)}
         title="Desactivar usuario"
-        description={`"${confirmTarget?.nombre}" no podrá iniciar sesión hasta que lo reactives. Su historial de ventas y movimientos se conserva.`}
+        description={`"${confirmTarget?.nombre}" perderá el acceso de inmediato y no podrá iniciar sesión hasta que lo reactives. Su historial de ventas y movimientos se conserva.`}
         confirmLabel="Desactivar"
         onConfirm={() => confirmTarget && handleToggleActivo(confirmTarget, false)}
         pending={pending}

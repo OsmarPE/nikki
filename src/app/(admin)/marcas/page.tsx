@@ -1,11 +1,11 @@
-import { getSession } from '@/lib/auth';
+import { exigirSesion } from '@/lib/auth';
 import { tienePermiso } from '@/lib/permisos';
 import { getMarcas } from '@/actions/catalogos';
 import CatalogoSimpleClient from '@/components/ui-custom/catalogo-simple-client';
 import { crearMarca, actualizarMarca, eliminarMarca, verificarUsoMarca } from '@/actions/catalogos';
 
 export default async function MarcasPage() {
-  const [session, items] = await Promise.all([getSession(), getMarcas()]);
+  const [session, items] = await Promise.all([exigirSesion(), getMarcas()]);
   return (
     <CatalogoSimpleClient
       titulo="Marcas"

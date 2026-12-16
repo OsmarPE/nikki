@@ -1,7 +1,7 @@
 import { notFound } from 'next/navigation';
-import { getVentaDetalle } from '@/actions/ventas';
-import { getSession } from '@/lib/auth';
-import { tienePermiso } from '@/lib/permisos';
+import { getVentaDetalle } from '@/lib/venta-detalle';
+import { exigirSesion } from '@/lib/auth';
+import { puedeVerVenta, tienePermiso } from '@/lib/permisos';
 import { getSesionAbierta } from '@/actions/caja';
 import { tokenNota } from '@/lib/nota-publica';
 import VentaDetalleView from './venta-detalle-view';
@@ -17,18 +17,11 @@ export default async function VentaDetallePage({ params }: Props) {
 
   const [venta, session, sesionCaja] = await Promise.all([
     getVentaDetalle(ventaId),
-    getSession(),
+    exigirSesion(),
     getSesionAbierta(),
   ]);
 
-  if (!venta) notFound();
-
-  // Vendedor solo ve sus propias ventas de contado — las ventas a crédito son
-  // visibles para cualquier vendedor, porque cualquiera con caja abierta puede
-  // registrar un abono, no solo quien hizo la venta original.
-  if (session?.rol !== 'admin' && venta.tipo_venta !== 'credito' && String(venta.usuario_id) !== session?.sub) {
-    notFound();
-  }
+  if (!venta || !puedeVerVenta(session, venta)) notFound();
 
   return (
     <VentaDetalleView

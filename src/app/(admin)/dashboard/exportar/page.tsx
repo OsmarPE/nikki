@@ -1,11 +1,11 @@
 import { redirect } from 'next/navigation';
-import { getSession } from '@/lib/auth';
+import { exigirSesion } from '@/lib/auth';
 import { getUsuarios } from '@/actions/usuarios';
 import ExportarClient from './exportar-client';
 
 export default async function ExportarVentasPage() {
-  const session = await getSession();
-  if (!session || session.rol !== 'admin') redirect('/sin-acceso');
+  const session = await exigirSesion();
+  if (session.rol !== 'admin') redirect('/sin-acceso');
 
   const usuarios = await getUsuarios();
   return (

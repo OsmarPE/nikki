@@ -1,3 +1,4 @@
+import { exigirSesion } from '@/lib/auth';
 import { getDashboardStats, getDashboardByRange } from '@/actions/ventas';
 import DashboardClient from './dashboard-client';
 import { todayLocal, monthStartLocal } from '@/lib/utils';
@@ -5,6 +6,7 @@ import { todayLocal, monthStartLocal } from '@/lib/utils';
 
 
 export default async function DashboardPage() {
+  await exigirSesion();
   const [stats, rangeData] = await Promise.all([
     getDashboardStats(),
     getDashboardByRange(monthStartLocal(), todayLocal()),

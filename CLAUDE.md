@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## ⚠️ Read this first
 
-This repo pins **Next.js 16.2.6 / React 19.2.4**, versions newer than your training data. APIs, conventions,
+This repo pins **Next.js 16.5.2 / React 19.2.4**, versions newer than your training data. APIs, conventions,
 and file structure may differ from what you expect. Before writing Next.js code (routing, data fetching,
 caching, server actions, middleware, etc.), check `node_modules/next/dist/docs/` — it's the local docs mirror
 for the exact installed version. Heed any deprecation notices you find there.
@@ -66,6 +66,15 @@ signed with `JWT_SECRET` (production throws at import time if unset). Payload ca
 `vendedor`) and, for vendedores, a `permisos` map computed once at login (`src/actions/auth.ts` →
 `loginAction`). Changes an admin makes to a vendedor's permissions only take effect the next time that user
 logs in — permissions are not re-read per-request.
+`getSession` does re-check `activo`, `rol` and the password on every request: the token carries `huella`, an HMAC
+of the password hash. Deactivating, deleting, changing the role or resetting the password therefore ends that
+user's sessions at once. The middleware only checks the signature (it has no DB access) and the layout does not
+re-run on client navigation, so every page under `(admin)` must call `exigirSesion()`.
+
+**Reads need guards too**: everything exported from a `'use server'` file can be called from outside, including
+through public routes like `/nota/`. Every read action checks permissions (`tienePermiso` / `puedeVerAlguno`).
+Server-only helpers without a check, like `getVentaDetalle`, live in `src/lib` (`lib/venta-detalle.ts`), never in
+`src/actions`. Use `puedeVerVenta` to decide whether a user may see a venta.
 
 **Permissions model** (`src/lib/permisos.ts`): per-module CRUD flags (`ver`/`crear`/`editar`/`eliminar`) for
 a fixed set of modules (`productos`, `categorias`, `marcas`, `colecciones`, `inventario`, `clientes`,
@@ -127,7 +136,8 @@ through `/nota/<token>/foto/<productoId>`, which only serves photos of products 
 built by `lib/pdf-nota.ts`, which both `/api/pdf/[id]` (with session) and the public route use.
 
 **Inventory rules**: manual `salida` movements are admin-only. They must use motivo `ajuste` and need a
-written reason in `notas`. This is enforced in `registrarMovimientosBatch`, not just hidden in the UI.
+written reason in `notas`. Deleting a movement is admin-only too, and the ones created by a sale or by
+cancelling a nota cannot be deleted. This is enforced in `actions/inventario.ts`, not just hidden in the UI.
 Vendedores only register entradas. `productos.stock` is never editable through `actualizarProducto`; it
 only changes through movements. Image uploads (`/api/upload`) need `productos:crear` or
 `productos:editar`.

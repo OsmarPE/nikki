@@ -4,7 +4,7 @@ import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import bcrypt from 'bcryptjs';
 import pool from '@/lib/db';
-import { signToken, cookieName } from '@/lib/auth';
+import { signToken, cookieName, huellaSesion } from '@/lib/auth';
 import type { RowDataPacket } from 'mysql2';
 import { primerModuloAccesible, MODULO_RUTA, type Modulo, type PermisosMap } from '@/lib/permisos';
 
@@ -50,6 +50,7 @@ export async function loginAction(formData: FormData) {
     email:  user.email,
     rol:    user.rol,
     permisos,
+    huella: huellaSesion(user.id, user.password_hash),
   });
 
   const cookieStore = await cookies();

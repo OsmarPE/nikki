@@ -5,7 +5,7 @@ import { headers } from 'next/headers';
 import { notFound } from 'next/navigation';
 import localFont from 'next/font/local';
 import { Download, Package } from 'lucide-react';
-import { getVentaDetalle } from '@/actions/ventas';
+import { getVentaDetalle } from '@/lib/venta-detalle';
 import { tokenNota, ventaIdDeToken } from '@/lib/nota-publica';
 import { primerNombre, rutaNota, rutaPdfNota } from '@/lib/compartir-nota';
 import { cn, formatCurrency, formatDateShort, formatTime } from '@/lib/utils';

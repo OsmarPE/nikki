@@ -3,12 +3,13 @@
 import { revalidatePath } from 'next/cache';
 import pool from '@/lib/db';
 import { getSession } from '@/lib/auth';
-import { tienePermiso } from '@/lib/permisos';
+import { puedeVerAlguno, tienePermiso } from '@/lib/permisos';
 import type { RowDataPacket } from 'mysql2';
 import type { Categoria, Marca, Coleccion } from '@/types';
 
 // ─── Categorías ───────────────────────────────────────────────────────────────
 export async function getCategorias(): Promise<Categoria[]> {
+  if (!puedeVerAlguno(await getSession(), 'categorias', 'productos')) return [];
   const [rows] = await pool.query<RowDataPacket[]>(
     'SELECT id, nombre FROM categorias ORDER BY nombre ASC'
   );
@@ -69,6 +70,7 @@ export async function eliminarCategoria(id: number) {
 
 // ─── Marcas ───────────────────────────────────────────────────────────────────
 export async function getMarcas(): Promise<Marca[]> {
+  if (!puedeVerAlguno(await getSession(), 'marcas', 'productos')) return [];
   const [rows] = await pool.query<RowDataPacket[]>(
     'SELECT id, nombre FROM marcas ORDER BY nombre ASC'
   );
@@ -128,6 +130,7 @@ export async function eliminarMarca(id: number) {
 
 // ─── Colecciones (soft delete) ────────────────────────────────────────────────
 export async function getColecciones(incluirEliminadas = false): Promise<Coleccion[]> {
+  if (!puedeVerAlguno(await getSession(), 'colecciones', 'productos')) return [];
   const query = incluirEliminadas
     ? 'SELECT id, nombre, deleted_at, creado_at FROM colecciones ORDER BY nombre ASC'
     : 'SELECT id, nombre, deleted_at, creado_at FROM colecciones WHERE deleted_at IS NULL ORDER BY nombre ASC';

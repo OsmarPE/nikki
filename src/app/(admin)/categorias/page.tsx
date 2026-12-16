@@ -1,11 +1,11 @@
-import { getSession } from '@/lib/auth';
+import { exigirSesion } from '@/lib/auth';
 import { tienePermiso } from '@/lib/permisos';
 import { getCategorias } from '@/actions/catalogos';
 import CatalogoSimpleClient from '@/components/ui-custom/catalogo-simple-client';
 import { crearCategoria, actualizarCategoria, eliminarCategoria, verificarUsoCategoria } from '@/actions/catalogos';
 
 export default async function CategoriasPage() {
-  const [session, items] = await Promise.all([getSession(), getCategorias()]);
+  const [session, items] = await Promise.all([exigirSesion(), getCategorias()]);
   return (
     <CatalogoSimpleClient
       titulo="Categorías"

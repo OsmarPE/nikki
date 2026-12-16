@@ -79,6 +79,25 @@ export function tieneAccesoModulo(session: SesionConPermisos | null | undefined,
   return tienePermiso(session, modulo, 'ver');
 }
 
+/** Datos que usan varias pantallas (p. ej. productos en Ventas e Inventario): basta ver una de ellas. */
+export function puedeVerAlguno(session: SesionConPermisos | null | undefined, ...modulos: Modulo[]): boolean {
+  return modulos.some(m => tieneAccesoModulo(session, m));
+}
+
+/**
+ * Un vendedor solo ve sus propias ventas de contado. Los apartados los ve cualquiera con acceso a
+ * Ventas, porque cualquiera con caja abierta puede cobrar un abono.
+ */
+export function puedeVerVenta(
+  session: (SesionConPermisos & { sub: string }) | null | undefined,
+  venta: { tipo_venta: string; usuario_id: number },
+): boolean {
+  if (!session) return false;
+  if (session.rol === 'admin') return true;
+  return tieneAccesoModulo(session, 'ventas')
+    && (venta.tipo_venta === 'credito' || String(venta.usuario_id) === session.sub);
+}
+
 /** Primer módulo (en el orden de MODULOS) al que el usuario tiene acceso, o null. */
 export function primerModuloAccesible(session: SesionConPermisos | null | undefined): Modulo | null {
   const modulo = MODULOS.find(m => tieneAccesoModulo(session, m.key));

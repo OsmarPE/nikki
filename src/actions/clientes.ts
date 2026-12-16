@@ -3,11 +3,12 @@
 import { revalidatePath } from 'next/cache';
 import pool from '@/lib/db';
 import { getSession } from '@/lib/auth';
-import { tienePermiso } from '@/lib/permisos';
+import { puedeVerAlguno, tienePermiso } from '@/lib/permisos';
 import type { RowDataPacket } from 'mysql2';
 import type { Cliente } from '@/types';
 
 export async function getClientes(): Promise<Cliente[]> {
+  if (!puedeVerAlguno(await getSession(), 'clientes', 'ventas')) return [];
   const [rows] = await pool.query<RowDataPacket[]>(
     'SELECT id, nombre, telefono, email, creado_at FROM clientes ORDER BY nombre ASC'
   );
