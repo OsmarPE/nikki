@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { getSession } from '@/lib/auth';
 import { getClientesParaExport } from '@/actions/clientes';
 import ExcelJS from 'exceljs';
+import { todayLocal, toLocalDateKey } from '@/lib/utils';
 
 // Colores corporativos — tema Notion
 const COLOR_HEADER_BG   = 'FF18181B'; // zinc-900
@@ -53,7 +54,7 @@ export async function GET() {
   // Subtítulo con fecha de generación
   ws.mergeCells(2, 1, 2, lastCol);
   const subtitleCell = ws.getCell('A2');
-  subtitleCell.value = `Generado el ${new Date().toLocaleDateString('es-MX', { dateStyle: 'full' })} · ${clientes.length} clientes`;
+  subtitleCell.value = `Generado el ${new Date().toLocaleDateString('es-MX', { dateStyle: 'full', timeZone: 'America/Mexico_City' })} · ${clientes.length} clientes`;
   subtitleCell.font  = { name: 'Arial', size: 9, italic: true, color: { argb: 'FF71717A' } };
   subtitleCell.fill  = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFEFEFF0' } };
   subtitleCell.alignment = { vertical: 'middle', horizontal: 'left', indent: 1 };
@@ -96,7 +97,8 @@ export async function GET() {
       c.nombre,
       c.telefono ?? '—',
       c.email    ?? '—',
-      c.creado_at ? new Date(c.creado_at) : null,
+      // Excel no guarda zona horaria: se escribe el día de México a medianoche.
+      c.creado_at ? new Date(toLocalDateKey(c.creado_at) + 'T00:00:00Z') : null,
       nVentas,
       monto,
     ];
@@ -185,7 +187,7 @@ export async function GET() {
 
   // ─── Generar buffer y responder ───────────────────────────────────────────
   const buffer = await wb.xlsx.writeBuffer();
-  const fecha  = new Date().toISOString().slice(0, 10);
+  const fecha  = todayLocal();
 
   return new NextResponse(buffer , {
     status: 200,

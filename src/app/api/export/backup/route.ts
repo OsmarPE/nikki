@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { getSession } from '@/lib/auth';
+import { todayLocal } from '@/lib/utils';
 import pool from '@/lib/db';
 import type { RowDataPacket } from 'mysql2';
 
@@ -77,7 +78,7 @@ export async function GET() {
     partes.push('SET FOREIGN_KEY_CHECKS = 1;');
 
     const sql   = partes.join('\n');
-    const fecha = new Date().toISOString().slice(0, 10);
+    const fecha = todayLocal();
 
     return new NextResponse(sql, {
       status: 200,

@@ -26,7 +26,7 @@ import { Text } from '@/components/ui/text';
 import { reload } from '@/hooks/use-reload';
 import { useFontSize } from '@/hooks/use-font-size';
 import { FONT_SIZE_OPTIONS } from '@/lib/font-size';
-import { formatDate } from '@/lib/utils';
+import { formatDate, todayLocal } from '@/lib/utils';
 import {
   crearUsuario, actualizarUsuario, resetearPasswordUsuario, cambiarActivoUsuario,
   eliminarUsuario, getPermisosUsuario, guardarPermisosUsuario,
@@ -320,7 +320,7 @@ export default function ConfiguracionClient({ usuarios: initial, usuarioActualId
       const url  = URL.createObjectURL(blob);
       const a    = document.createElement('a');
       a.href     = url;
-      a.download = `backup-nikki-${new Date().toISOString().slice(0, 10)}.sql`;
+      a.download = `backup-nikki-${todayLocal()}.sql`;
       a.click();
       URL.revokeObjectURL(url);
       toast.success('Respaldo descargado.');

@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { getSession } from '@/lib/auth';
 import { getProductos } from '@/actions/productos';
 import ExcelJS from 'exceljs';
+import { todayLocal } from '@/lib/utils';
 
 const COLOR_HEADER_BG   = 'FF18181B'; // zinc-900
 const COLOR_HEADER_FONT = 'FFFAFAFA'; // zinc-50
@@ -42,7 +43,7 @@ export async function GET() {
   // Subtítulo
   ws.mergeCells('A2:K2');
   const sub = ws.getCell('A2');
-  sub.value = `Generado el ${new Date().toLocaleDateString('es-MX', { dateStyle: 'full' })} · ${productos.length} productos`;
+  sub.value = `Generado el ${new Date().toLocaleDateString('es-MX', { dateStyle: 'full', timeZone: 'America/Mexico_City' })} · ${productos.length} productos`;
   sub.font  = { name: 'Arial', size: 9, color: { argb: '71717A' } };
   sub.fill  = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFEFEFF0' } };
   sub.alignment = { vertical: 'middle', horizontal: 'left', indent: 1 };
@@ -219,7 +220,7 @@ export async function GET() {
 
   // Generar
   const buffer = await wb.xlsx.writeBuffer();
-  const fecha  = new Date().toISOString().slice(0, 10);
+  const fecha  = todayLocal();
 
   return new NextResponse(buffer, {
     status: 200,

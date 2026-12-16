@@ -17,7 +17,7 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription, SheetFo
 import { FormField } from '@/components/ui/form-field';
 import { abrirCaja, cerrarCaja } from '@/actions/caja';
 import { zodResolver, abrirCajaSchema, cerrarCajaSchema, type AbrirCajaFormValues, type CerrarCajaFormValues } from '@/lib/validations';
-import { formatCurrency, formatTime, formatTimeShort } from '@/lib/utils';
+import { formatCurrency, formatTime } from '@/lib/utils';
 import type { SesionCajaDetalle } from '@/actions/caja';
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -276,7 +276,7 @@ function CajaAbierta({ sesion, onContinuar }: { sesion: SesionCajaDetalle; onCon
           <div className='flex items-center gap-2'>
             <div className={`w-1.5 h-1.5 rounded-full ${cajaVieja ? 'bg-amber-500' : 'bg-green-500'}`}></div>
             <p className="text-xs text-muted-foreground mt-0.5">
-              Abierta desde las {formatTimeShort(sesion.fecha_apertura)} · {duracion(sesion.fecha_apertura)} activa
+              Abierta desde las {formatTime(sesion.fecha_apertura)} · {duracion(sesion.fecha_apertura)} activa
             </p>
           </div>
         </div>

@@ -76,6 +76,10 @@ through public routes like `/nota/`. Every read action checks permissions (`tien
 Server-only helpers without a check, like `getVentaDetalle`, live in `src/lib` (`lib/venta-detalle.ts`), never in
 `src/actions`. Use `puedeVerVenta` to decide whether a user may see a venta.
 
+**Login limit** (migration 010, `lib/intentos-login.ts`): 5 attempts per email + IP and 50 per email across all
+IPs, every 15 minutes. Attempts are counted before checking the password. If the table is missing or the query
+fails, login still works. Resetting a user's password clears their block.
+
 **Permissions model** (`src/lib/permisos.ts`): per-module CRUD flags (`ver`/`crear`/`editar`/`eliminar`) for
 a fixed set of modules (`productos`, `categorias`, `marcas`, `colecciones`, `inventario`, `clientes`,
 `ventas`, `caja`). Admins bypass all checks (`tienePermiso` always true). `MODULO_RUTA` maps each module to
@@ -141,6 +145,10 @@ is not stored in the DB and cannot be guessed by changing the id. Every route un
 it with `ventaIdDeToken`. `/uploads` still requires a session, so the public page loads product photos
 through `/nota/<token>/foto/<productoId>`, which only serves photos of products in that nota. The PDF is
 built by `lib/pdf-nota.ts`, which both `/api/pdf/[id]` (with session) and the public route use.
+
+**Dates**: MySQL stores UTC and the store works in Mexico time. Show dates only with the helpers in `lib/utils.ts`
+(`formatDate`, `formatTime`, `todayLocal`…), never with a bare `toLocaleDateString()` or `toISOString().slice()`.
+In SQL, compare days with `DATE(columna - INTERVAL 6 HOUR) = ?` and `todayLocal()`, never with `CURDATE()`.
 
 **Inventory rules**: manual `salida` movements are admin-only. They must use motivo `ajuste` and need a
 written reason in `notas`. Deleting a movement is admin-only too, and the ones created by a sale or by

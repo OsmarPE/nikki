@@ -17,7 +17,7 @@ import { FormField, FieldGroup } from '@/components/ui/form-field';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Text } from '@/components/ui/text';
 import { crearCliente, actualizarCliente, eliminarCliente, verificarDependenciasCliente } from '@/actions/clientes';
-import { formatDate } from '@/lib/utils';
+import { formatDate, todayLocal } from '@/lib/utils';
 import { zodResolver, clienteSchema, type ClienteFormValues } from '@/lib/validations';
 import type { Cliente } from '@/types';
 
@@ -160,7 +160,7 @@ export default function ClientesClient({ clientes: initial }: { clientes: Client
       const url  = URL.createObjectURL(blob);
       const a    = document.createElement('a');
       a.href     = url;
-      a.download = `clientes-${new Date().toISOString().slice(0, 10)}.xlsx`;
+      a.download = `clientes-${todayLocal()}.xlsx`;
       a.click();
       URL.revokeObjectURL(url);
       toast.success('Excel descargado.');

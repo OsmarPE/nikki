@@ -13,7 +13,7 @@ import { Badge } from '@/components/ui/badge';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 import { Separator } from '@/components/ui/separator';
 import { Text } from '@/components/ui/text';
-import { cn, formatCurrency, formatDate, formatTime, formatDateTime, formatTimeShort } from '@/lib/utils';
+import { cn, formatCurrency, formatDate, formatTime, formatDateTime } from '@/lib/utils';
 import type { SesionCajaDetalle } from '@/actions/caja';
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -195,8 +195,8 @@ function FilaSesion({ s }: { s: SesionCajaDetalle }) {
           )}
 
           <p className="text-[11px] text-muted-foreground mt-3">
-            Apertura: {formatTimeShort(s.fecha_apertura)}
-            {s.fecha_cierre && ` · Cierre: ${formatTimeShort(s.fecha_cierre)}`}
+            Apertura: {formatTime(s.fecha_apertura)}
+            {s.fecha_cierre && ` · Cierre: ${formatTime(s.fecha_cierre)}`}
           </p>
         </div>
       )}

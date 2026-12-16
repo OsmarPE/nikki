@@ -4,6 +4,7 @@ import { revalidatePath } from 'next/cache';
 import bcrypt from 'bcryptjs';
 import pool from '@/lib/db';
 import { getSession } from '@/lib/auth';
+import { desbloquearUsuario } from '@/lib/intentos-login';
 import type { RowDataPacket, ResultSetHeader } from 'mysql2';
 import type { Usuario, Rol } from '@/types';
 import { MODULOS, type Modulo, type PermisosMap } from '@/lib/permisos';
@@ -73,6 +74,7 @@ export async function resetearPasswordUsuario(id: number, password: string) {
 
   const hash = await bcrypt.hash(password, 10);
   await pool.query(`UPDATE usuarios SET password_hash = ? WHERE id = ?`, [hash, id]);
+  await desbloquearUsuario(id);
   return { success: true };
 }
 

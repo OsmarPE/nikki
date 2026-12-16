@@ -13,7 +13,7 @@ import { DataTable } from '@/components/ui/data-table';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Text } from '@/components/ui/text';
 import { eliminarProducto } from '@/actions/productos';
-import { formatCurrency, formatDateShort } from '@/lib/utils';
+import { formatCurrency, formatDateShort, todayLocal } from '@/lib/utils';
 import { ProductoThumb } from '@/components/ui-custom/producto-thumb';
 import { productosFiltrosQuery, guardarRetornoProductos, coincideStock, type ProductosFiltros, type FiltroStock } from '@/lib/productos-filtros';
 import type { Producto, Categoria, Marca, Coleccion } from '@/types';
@@ -221,7 +221,7 @@ export default function ProductosClient({ productos, categorias, marcas, colecci
       const url  = URL.createObjectURL(blob);
       const a    = document.createElement('a');
       a.href     = url;
-      a.download = `productos-${new Date().toISOString().slice(0, 10)}.xlsx`;
+      a.download = `productos-${todayLocal()}.xlsx`;
       a.click();
       URL.revokeObjectURL(url);
       toast.success('Excel descargado.');

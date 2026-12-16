@@ -2,6 +2,7 @@ import { PDFDocument, rgb } from 'pdf-lib';
 import fontkit from '@pdf-lib/fontkit';
 import { readFileSync } from 'fs';
 import { join } from 'path';
+import { formatDate } from '@/lib/utils';
 import type { Venta } from '@/types';
 
 // Comprobante de venta en PDF (A4). Lo usan la descarga del panel (/api/pdf/[id], con sesión)
@@ -20,9 +21,6 @@ const C = {
 const fmt = (n: number) =>
   new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN' }).format(n);
 
-const fmtDate = (iso: string) =>
-  new Date(iso).toLocaleDateString('es-MX', { day: '2-digit', month: '2-digit', year: 'numeric' });
-
 const METODO: Record<string, string> = {
   efectivo: 'Efectivo', transferencia: 'Transferencia', tarjeta: 'Tarjeta',
 };
@@ -33,10 +31,11 @@ export async function generarPdfNota(venta: Venta): Promise<Uint8Array> {
   const W = 595, H = 842;
   const MARGIN = 56;        // margen izq/der
   const RIGHT  = W - MARGIN;
+  const BOTTOM = 40;        // debajo solo va el número de página
 
   const doc  = await PDFDocument.create();
   doc.registerFontkit(fontkit);
-  const page = doc.addPage([W, H]);
+  let page = doc.addPage([W, H]);   // página en la que se está escribiendo
 
   // ─── Fuentes ─────────────────────────────────────────────────────────────────
   const fontsDir = join(process.cwd(), 'src', 'app', 'api', 'pdf', '[id]', 'fonts');
@@ -74,6 +73,14 @@ export async function generarPdfNota(venta: Venta): Promise<Uint8Array> {
 
   // ─── Layout ───────────────────────────────────────────────────────────────────
   let y = H - 70;
+
+  /** Si no caben `alto` puntos, sigue en una página nueva. Devuelve true si cambió de página. */
+  function asegurar(alto: number): boolean {
+    if (y - alto >= BOTTOM) return false;
+    page = doc.addPage([W, H]);
+    y = H - 60;
+    return true;
+  }
 
   // ── Header ──────────────────────────────────────────────────────────────────
   // "Comprobante de venta" grande
@@ -124,7 +131,7 @@ export async function generarPdfNota(venta: Venta): Promise<Uint8Array> {
   // Columna derecha — cliente / fechas
   const rightRows: [string, string][] = [
     ['Factura a:',  venta.cliente_nombre ?? 'Público general'],
-    ['Fecha:',      fmtDate(venta.creado_at)],
+    ['Fecha:',      formatDate(venta.creado_at)],
     ['ID venta:',   String(venta.id).padStart(3, '0')],
   ];
   rightRows.forEach(([label, value]) => {
@@ -149,13 +156,16 @@ export async function generarPdfNota(venta: Venta): Promise<Uint8Array> {
     total:  RIGHT,
   };
 
-  t('Descripción', COL.desc,  y, { size: 9, color: C.gray });
-  t('Cantidad',    COL.qty,   y, { size: 9, color: C.gray, align: 'center' });
-  t('Precio unit.', COL.unit, y, { size: 9, color: C.gray, align: 'center' });
-  t('Total',       COL.total, y, { size: 9, color: C.gray, align: 'right' });
-  y -= 10;
-  rule(y, MARGIN, RIGHT, 0.3, C.grayLight);
-  y -= 18;
+  function cabeceraTabla() {
+    t('Descripción', COL.desc,  y, { size: 9, color: C.gray });
+    t('Cantidad',    COL.qty,   y, { size: 9, color: C.gray, align: 'center' });
+    t('Precio unit.', COL.unit, y, { size: 9, color: C.gray, align: 'center' });
+    t('Total',       COL.total, y, { size: 9, color: C.gray, align: 'right' });
+    y -= 10;
+    rule(y, MARGIN, RIGHT, 0.3, C.grayLight);
+    y -= 18;
+  }
+  cabeceraTabla();
 
   // Filas de productos
   const detalles = venta.detalles ?? [];
@@ -165,6 +175,7 @@ export async function generarPdfNota(venta: Venta): Promise<Uint8Array> {
     const nombre = (d.producto_nombre ?? '—').substring(0, 40);
     const sku    = d.producto_sku ?? '';
 
+    if (asegurar(sku ? 13 : 0)) cabeceraTabla();
     t(nombre, COL.desc, y, { size: 9 });
     if (sku) t(sku, COL.desc, y - 13, { size: 7.5, color: C.gray });
 
@@ -178,15 +189,20 @@ export async function generarPdfNota(venta: Venta): Promise<Uint8Array> {
     y -= sku ? 28 : 22;
   });
 
+  // ── Totales (alineados a la derecha) ─────────────────────────────────────────
+  // Van juntos en la misma página. Una venta de contado termina con el pie, que también se
+  // queda con su total.
+  const descuentoGlobal = Number(venta.descuento_monto ?? 0);
+  const renglonesDescuento = Number(descuentoTotal > 0) + Number(descuentoGlobal > 0);
+  const ALTO_TOTALES = 50 + (renglonesDescuento > 0 ? 20 + 16 * renglonesDescuento : 0);
+  const ALTO_PIE = 30;
+  asegurar(ALTO_TOTALES + (venta.tipo_venta === 'credito' ? 0 : 36 + ALTO_PIE));
   y -= 8;
   rule(y, MARGIN, RIGHT, 0.3, C.grayLight);
   y -= 20;
 
-  // ── Totales (alineados a la derecha) ─────────────────────────────────────────
   const totalX  = RIGHT;
   const labelX  = RIGHT - 120;
-
-  const descuentoGlobal = Number(venta.descuento_monto ?? 0);
 
   if (descuentoTotal > 0 || descuentoGlobal > 0) {
     t('Subtotal:',  labelX, y, { size: 9, color: C.gray, align: 'right' });
@@ -216,6 +232,7 @@ export async function generarPdfNota(venta: Venta): Promise<Uint8Array> {
     const abonos = venta.abonos ?? [];
     const saldoPendiente = Number(venta.saldo_pendiente ?? venta.total);
 
+    asegurar(60); // el título con al menos un renglón
     rule(y, MARGIN, RIGHT, 0.3, C.grayLight);
     y -= 20;
     t('Historial de abonos', MARGIN, y, { size: 11, font: fontBold });
@@ -226,7 +243,8 @@ export async function generarPdfNota(venta: Venta): Promise<Uint8Array> {
       y -= 18;
     } else {
       abonos.forEach(a => {
-        t(fmtDate(a.creado_at), MARGIN, y, { size: 9, color: C.gray });
+        asegurar(0);
+        t(formatDate(a.creado_at), MARGIN, y, { size: 9, color: C.gray });
         const metodo = METODO[a.metodo_pago] ?? a.metodo_pago;
         t(a.tipo === 'devolucion' ? `Devolución a la clienta (${metodo})` : metodo, MARGIN + 90, y, { size: 9, color: C.gray });
         t(fmt(Number(a.monto)), RIGHT, y, { size: 9, align: 'right' });
@@ -234,6 +252,7 @@ export async function generarPdfNota(venta: Venta): Promise<Uint8Array> {
       });
     }
 
+    asegurar(6 + 30 + ALTO_PIE); // el saldo y el pie, juntos
     y -= 6;
     t('Saldo pendiente:', labelX, y, { size: 10, font: fontSemi, align: 'right' });
     t(fmt(saldoPendiente), totalX, y, { size: 12, font: fontBold, align: 'right', color: saldoPendiente > 0 ? rgb(0.7, 0.35, 0) : rgb(0.1, 0.5, 0.1) });
@@ -260,6 +279,15 @@ export async function generarPdfNota(venta: Venta): Promise<Uint8Array> {
     color: rgb(0.94, 0.94, 0.95),
   });
   t(badgeLabel, RIGHT - badgeW / 2, y + 1, { size: 8, color: C.gray, align: 'center' });
+
+  // Con más de una página, cada una dice de qué nota es y cuál le toca.
+  const paginas = doc.getPages();
+  if (paginas.length > 1) {
+    paginas.forEach((p, i) => {
+      page = p;
+      t(`${venta.folio} · Página ${i + 1} de ${paginas.length}`, RIGHT, 22, { size: 8, color: C.gray, align: 'right' });
+    });
+  }
 
   return doc.save();
 }

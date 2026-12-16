@@ -85,12 +85,6 @@ export function formatTime(value: Date | string | null | undefined): string {
   });
 }
 
-export function formatTimeShort(value: string): string {
-    return new Date(value).toLocaleTimeString('es-MX', {
-      hour: '2-digit', minute: '2-digit'
-    });
-}
-
 /** "01/11/2024 14:30" */
 export function formatDateTime(value: Date | string | null | undefined): string {
   const d = parseMySQL(value);
