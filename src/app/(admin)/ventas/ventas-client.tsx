@@ -309,7 +309,9 @@ const ESTADO_OPTIONS = (Object.entries(ESTADO_LABELS) as [EstadoPago, string][])
   label,
 }));
 
-export default function VentasClient({ ventas, abonos }: { ventas: Venta[]; abonos: AbonoListado[] }) {
+export default function VentasClient({ ventas, abonos, puedeVender }: {
+  ventas: Venta[]; abonos: AbonoListado[]; puedeVender: boolean;
+}) {
   const router = useRouter();
   const columns = useMemo(() => buildColumns(router), [router]);
   const abonoColumns = useMemo(() => buildAbonoColumns(router), [router]);
@@ -434,10 +436,12 @@ export default function VentasClient({ ventas, abonos }: { ventas: Venta[]; abon
         <Text as="h2" variant="title">Historial de ventas</Text>
         <Text variant="description">Registro de ventas</Text>
       </div>
-      <Button variant="outline" onClick={() => router.push('/ventas/nueva')}>
-        <PlusCircle size={13} />
-        Nueva venta
-      </Button>
+      {puedeVender && (
+        <Button variant="outline" onClick={() => router.push('/ventas/nueva')}>
+          <PlusCircle size={13} />
+          Nueva venta
+        </Button>
+      )}
 
       {/* Barra de filtros */}
       <div className="flex items-center gap-2 flex-wrap">

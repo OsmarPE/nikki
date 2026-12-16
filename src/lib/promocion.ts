@@ -14,7 +14,7 @@ export interface CandidatoDescuento {
 function esElegibleParaPromocion(producto: Producto): boolean {
   return (
     producto.marca_nombre?.toLowerCase() !== 'nikkol' &&
-    (!producto.precio_descuento || producto.precio_descuento === 0)
+    !Number(producto.precio_descuento)
   );
 }
 
@@ -73,9 +73,9 @@ export function calcularCarrito(
     const unidadesConDescuento = elegible ? Math.min(linea.cantidad, poolDescuento) : 0;
     poolDescuento -= unidadesConDescuento;
 
-    const precioUnitario = linea.producto.precio_descuento
-      ? linea.producto.precio_descuento
-      : linea.producto.precio;
+    // MySQL devuelve los DECIMAL como texto: sin Number(), un precio_descuento "0.00" contaría
+    // como descuento y la pieza saldría gratis.
+    const precioUnitario = Number(linea.producto.precio_descuento) || Number(linea.producto.precio);
 
     const descuentoPromocion = unidadesConDescuento * precioUnitario * 0.2;
     const subtotalLinea = linea.cantidad * precioUnitario - descuentoPromocion;

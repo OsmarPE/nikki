@@ -24,6 +24,8 @@ function generarFolio(): string {
 
 const centavos = (n: number) => Math.round(Number(n) * 100);
 const pesos = (n: number) => `$${Number(n).toFixed(2)}`;
+const METODOS_PAGO = ['efectivo', 'transferencia', 'tarjeta'] as const;
+const esId = (n: unknown): n is number => Number.isSafeInteger(n) && (n as number) > 0;
 
 /**
  * Regresa al inventario las piezas de una nota (cancelada o sustituida): suma el stock y deja un
@@ -52,8 +54,20 @@ async function devolverPiezasDeNota(
   return piezas;
 }
 
+/** Lo que el wizard necesita para refrescar el carrito cuando un precio cambió a media venta. */
+export type PrecioActual = Pick<Producto, 'id' | 'precio' | 'precio_descuento' | 'marca_nombre'>;
+
+/**
+ * Registra una venta. Del navegador solo se aceptan ids y cantidades: precios, marca (que decide
+ * la promoción), stock y `activo` se leen de la base, con las filas bloqueadas.
+ */
 export async function procesarVenta(input: {
-  lineas: { producto: Producto; cantidad: number }[];
+  lineas: { producto_id: number; cantidad: number }[];
+  /**
+   * Total que vio el vendedor. Si no coincide con el calculado aquí (cambió un precio mientras
+   * capturaba), no se cobra: se regresan los precios actuales para que lo revise.
+   */
+  totalEsperado: number;
   metodo_pago?: 'efectivo' | 'transferencia' | 'tarjeta';
   tipo_venta?: 'contado' | 'credito';
   cliente_id?: number | null;
@@ -78,27 +92,44 @@ export async function procesarVenta(input: {
       return { error: 'No tienes permiso para cambiar notas (Ventas › Editar).' };
     }
     if (tipoVenta !== 'credito') return { error: 'Solo se pueden cambiar apartados (ventas a crédito).' };
+  } else if (!tienePermiso(session, 'ventas', 'crear')) {
+    return { error: 'No tienes permiso para registrar ventas (Ventas › Crear).' };
   }
+  if (tipoVenta !== 'contado' && tipoVenta !== 'credito') return { error: 'Tipo de venta inválido.' };
   if (tipoVenta === 'credito' && !input.cliente_id) {
     return { error: 'Una venta a crédito requiere seleccionar un cliente.' };
   }
-  if (tipoVenta === 'contado' && !input.metodo_pago) {
+  if (tipoVenta === 'contado' && !METODOS_PAGO.includes(input.metodo_pago!)) {
     return { error: 'Selecciona un método de pago.' };
+  }
+  if (!esId(input.sesion_caja_id) || (input.cliente_id != null && !esId(input.cliente_id))
+    || (sustituyeA != null && !esId(sustituyeA))) {
+    return { error: 'Datos de la venta inválidos.' };
   }
   const pctGlobal = input.descuentoGlobalPorcentaje;
   if (pctGlobal != null && (!Number.isInteger(pctGlobal) || pctGlobal < 1 || pctGlobal > 100)) {
     return { error: 'El descuento adicional debe ser un número entero entre 1 y 100.' };
   }
 
-  const { items, total, descuento_global_porcentaje, descuento_global_monto } = calcularCarrito(
-    input.lineas,
-    input.productosConDescuento ?? [],
-    input.descuentoGlobalPorcentaje ?? null,
-  );
-  if (items.length === 0) return { error: 'El carrito está vacío.' };
+  if (!Array.isArray(input.lineas) || input.lineas.length === 0) return { error: 'El carrito está vacío.' };
+  // Una entrada por producto (si viene repetido se suma), para validar el stock contra el total
+  // de piezas. El Map conserva el orden del carrito, que decide a qué líneas va la promoción.
+  const cantidades = new Map<number, number>();
+  for (const l of input.lineas) {
+    if (!esId(l?.producto_id)) return { error: 'Hay un producto inválido en el carrito.' };
+    if (!Number.isSafeInteger(l.cantidad) || l.cantidad <= 0) {
+      return { error: 'Las cantidades deben ser números enteros mayores a 0.' };
+    }
+    cantidades.set(l.producto_id, (cantidades.get(l.producto_id) ?? 0) + l.cantidad);
+  }
 
-  if (input.abonoInicial && input.abonoInicial.monto > total) {
-    return { error: 'El abono inicial no puede ser mayor al total de la venta.' };
+  let abonoInicial: { monto: number; metodo_pago: (typeof METODOS_PAGO)[number] } | null = null;
+  if (input.abonoInicial) {
+    const { monto, metodo_pago } = input.abonoInicial;
+    if (tipoVenta !== 'credito') return { error: 'Solo una venta a crédito lleva abono inicial.' };
+    if (!Number.isFinite(monto) || centavos(monto) <= 0) return { error: 'El abono inicial debe ser mayor a 0.' };
+    if (!METODOS_PAGO.includes(metodo_pago)) return { error: 'Método de pago del abono inválido.' };
+    abonoInicial = { monto: centavos(monto) / 100, metodo_pago };
   }
 
   const conn = await pool.getConnection();
@@ -120,6 +151,8 @@ export async function procesarVenta(input: {
     // Cambiar productos: primero se cancela la nota vieja y sus piezas regresan al inventario,
     // así la nota nueva puede volver a llevar las mismas (o algunas de ellas).
     let notaVieja: { id: number; folio: string } | null = null;
+    let abonado = 0;
+    const enNotaVieja = new Set<number>();
     if (sustituyeA != null) {
       const [vRows] = await conn.query<RowDataPacket[]>(
         `SELECT id, folio, tipo_venta, estado FROM ventas WHERE id = ? FOR UPDATE`,
@@ -134,25 +167,63 @@ export async function procesarVenta(input: {
         `SELECT COALESCE(SUM(monto), 0) AS abonado FROM abonos WHERE venta_id = ?`,
         [sustituyeA]
       );
-      const abonado = Number(abRows[0]?.abonado ?? 0);
-      if (centavos(abonado) + centavos(input.abonoInicial?.monto ?? 0) > centavos(total)) {
-        await conn.rollback();
-        return {
-          error: `El total de la nota nueva (${pesos(total)}) es menor a lo que la clienta ya abonó `
-            + `(${pesos(abonado)}${input.abonoInicial?.monto ? ` + ${pesos(input.abonoInicial.monto)} de hoy` : ''}).`,
-        };
-      }
+      abonado = Number(abRows[0]?.abonado ?? 0);
+      const [detRows] = await conn.query<RowDataPacket[]>(
+        `SELECT DISTINCT producto_id FROM detalles_ventas WHERE venta_id = ?`, [sustituyeA]
+      );
+      for (const d of detRows) enNotaVieja.add(Number(d.producto_id));
       notaVieja = { id: Number(vieja.id), folio: String(vieja.folio) };
       await devolverPiezasDeNota(conn, notaVieja, session.sub, `Cambio de productos: nota nueva ${folio}`);
     }
 
-    // Validar stock con FOR UPDATE sobre la fila del producto para evitar race conditions
+    // Bloquea los productos (siempre en orden de id, para que dos ventas cruzadas no se traben
+    // entre sí) y calcula el carrito con los precios de la base.
+    const [prodRows] = await conn.query<RowDataPacket[]>(
+      `SELECT p.id, p.nombre, p.precio, p.precio_descuento, p.activo, p.stock,
+              (SELECT m.nombre FROM marcas m WHERE m.id = p.marca_id) AS marca_nombre
+       FROM productos p WHERE p.id IN (?) ORDER BY p.id FOR UPDATE`,
+      [[...cantidades.keys()]]
+    );
+    const productos = new Map(prodRows.map(p => [Number(p.id), p as Producto]));
+    const lineas: { producto: Producto; cantidad: number }[] = [];
+    for (const [id, cantidad] of cantidades) {
+      const producto = productos.get(id);
+      if (!producto) {
+        await conn.rollback();
+        return { error: 'Uno de los productos del carrito ya no existe.' };
+      }
+      // Al cambiar un apartado, sus piezas se pueden conservar aunque ya no estén en el catálogo.
+      if (!producto.activo && !enNotaVieja.has(id)) {
+        await conn.rollback();
+        return { error: `"${producto.nombre}" ya no está en el catálogo. Quítalo del carrito.` };
+      }
+      lineas.push({ producto, cantidad });
+    }
+
+    const { items, total, descuento_global_porcentaje, descuento_global_monto } = calcularCarrito(
+      lineas, input.productosConDescuento ?? [], pctGlobal ?? null,
+    );
+    if (centavos(total) !== centavos(input.totalEsperado)) {
+      await conn.rollback();
+      const preciosActuales: PrecioActual[] = lineas.map(({ producto: p }) => ({
+        id: p.id, precio: p.precio, precio_descuento: p.precio_descuento, marca_nombre: p.marca_nombre,
+      }));
+      return {
+        error: `Cambiaron los precios mientras capturabas: el total ahora es ${pesos(total)}. Revísalo y vuelve a confirmar.`,
+        preciosActuales,
+      };
+    }
+    if (centavos(abonado) + centavos(abonoInicial?.monto ?? 0) > centavos(total)) {
+      await conn.rollback();
+      if (!notaVieja) return { error: 'El abono inicial no puede ser mayor al total de la venta.' };
+      return {
+        error: `El total de la nota nueva (${pesos(total)}) es menor a lo que la clienta ya abonó `
+          + `(${pesos(abonado)}${abonoInicial ? ` + ${pesos(abonoInicial.monto)} de hoy` : ''}).`,
+      };
+    }
+
     for (const item of items) {
-      const [sRows] = await conn.query<RowDataPacket[]>(
-        `SELECT stock FROM productos WHERE id = ? FOR UPDATE`,
-        [item.producto.id]
-      );
-      const stock = Number(sRows[0]?.stock ?? 0);
+      const stock = Number(item.producto.stock ?? 0);
       if (stock < item.cantidad) {
         await conn.rollback();
         return { error: `Stock insuficiente para "${item.producto.nombre}". Disponible: ${stock}` };
@@ -217,16 +288,16 @@ export async function procesarVenta(input: {
 
     // Abono inicial opcional en una venta a crédito (no hay enganche mínimo,
     // pero el vendedor puede cobrar algo al momento de la venta).
-    if (tipoVenta === 'credito' && input.abonoInicial && input.abonoInicial.monto > 0) {
+    if (abonoInicial) {
       await conn.query(
         `INSERT INTO abonos (venta_id, monto, metodo_pago, usuario_id, sesion_caja_id)
          VALUES (?, ?, ?, ?, ?)`,
-        [ventaId, input.abonoInicial.monto, input.abonoInicial.metodo_pago, session.sub, input.sesion_caja_id]
+        [ventaId, abonoInicial.monto, abonoInicial.metodo_pago, session.sub, input.sesion_caja_id]
       );
-      if (input.abonoInicial.metodo_pago === 'efectivo') {
+      if (abonoInicial.metodo_pago === 'efectivo') {
         await conn.query(
           `UPDATE sesiones_caja SET saldo_final_esperado = saldo_final_esperado + ? WHERE id = ?`,
-          [input.abonoInicial.monto, input.sesion_caja_id]
+          [abonoInicial.monto, input.sesion_caja_id]
         );
       }
     }
@@ -259,7 +330,9 @@ export async function registrarAbono(input: {
   const session = await getSession();
   if (!session) return { error: 'Sin sesión.' };
   if (!tienePermiso(session, 'ventas', 'crear')) return { error: 'Sin permiso para registrar abonos.' };
-  if (input.monto <= 0) return { error: 'El monto debe ser mayor a 0.' };
+  if (!Number.isFinite(input.monto) || centavos(input.monto) <= 0) return { error: 'El monto debe ser mayor a 0.' };
+  if (!METODOS_PAGO.includes(input.metodo_pago)) return { error: 'Selecciona un método de pago.' };
+  const monto = centavos(input.monto) / 100;
 
   const conn = await pool.getConnection();
   try {
@@ -294,22 +367,24 @@ export async function registrarAbono(input: {
       `SELECT COALESCE(SUM(monto), 0) AS abonado FROM abonos WHERE venta_id = ?`,
       [input.venta_id]
     );
-    const saldoPendiente = Number(venta.total) - Number(abonadoRows[0]?.abonado ?? 0);
-    if (input.monto > saldoPendiente) {
+    // En centavos: restar pesos con decimales deja residuos (200.20 - 100 = 100.19999…) y
+    // rechazaba el abono que liquida exacto.
+    const saldoPendiente = (centavos(venta.total) - centavos(abonadoRows[0]?.abonado ?? 0)) / 100;
+    if (centavos(monto) > centavos(saldoPendiente)) {
       await conn.rollback();
-      return { error: `El abono no puede exceder el saldo pendiente ($${saldoPendiente.toFixed(2)}).` };
+      return { error: `El abono no puede exceder el saldo pendiente (${pesos(saldoPendiente)}).` };
     }
 
     await conn.query(
       `INSERT INTO abonos (venta_id, monto, metodo_pago, usuario_id, sesion_caja_id)
        VALUES (?, ?, ?, ?, ?)`,
-      [input.venta_id, input.monto, input.metodo_pago, session.sub, input.sesion_caja_id]
+      [input.venta_id, monto, input.metodo_pago, session.sub, input.sesion_caja_id]
     );
 
     if (input.metodo_pago === 'efectivo') {
       await conn.query(
         `UPDATE sesiones_caja SET saldo_final_esperado = saldo_final_esperado + ? WHERE id = ?`,
-        [input.monto, input.sesion_caja_id]
+        [monto, input.sesion_caja_id]
       );
     }
 
@@ -319,7 +394,7 @@ export async function registrarAbono(input: {
     revalidatePath('/dashboard');
     revalidatePath('/caja');
     revalidatePath('/cuentas-por-cobrar');
-    return { success: true, saldo_pendiente: parseFloat((saldoPendiente - input.monto).toFixed(2)) };
+    return { success: true, saldo_pendiente: (centavos(saldoPendiente) - centavos(monto)) / 100 };
   } catch (e) {
     await conn.rollback();
     console.error(e);
@@ -336,7 +411,6 @@ export async function registrarAbono(input: {
 // de `abonos` con tipo 'devolucion' y monto negativo en SU caja abierta, así el
 // corte y los ingresos (que suman abonos.monto) la restan solos. Una nota ya
 // liquidada no se cancela (la clienta ya se llevó sus piezas); si salió mal, se cambia.
-const METODOS_PAGO = ['efectivo', 'transferencia', 'tarjeta'] as const;
 
 export async function cancelarVenta(
   ventaId: number,

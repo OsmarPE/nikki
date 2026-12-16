@@ -8,7 +8,7 @@ import type { RowDataPacket } from 'mysql2';
 // Todo lo que NO sea usuarios / permisos_usuario. Orden: hijos antes que
 // padres por prolijidad (FOREIGN_KEY_CHECKS va desactivado de todos modos).
 const TABLAS_NEGOCIO = [
-  'detalles_ventas', 'movimientos_inventario', 'ventas', 'sesiones_caja',
+  'abonos', 'detalles_ventas', 'movimientos_inventario', 'ventas', 'sesiones_caja',
   'productos', 'colecciones', 'marcas', 'categorias', 'clientes',
 ];
 
@@ -16,7 +16,9 @@ const TABLAS_NEGOCIO = [
  * Borra TODO el dato de negocio (productos, ventas, clientes, inventario,
  * caja...) pero deja intactas las tablas usuarios y permisos_usuario, para
  * que nadie pierda su cuenta ni sus permisos. TRUNCATE reinicia los
- * autoincrementales — después de esto los IDs vuelven a empezar en 1.
+ * autoincrementales — después de esto los IDs vuelven a empezar en 1. Por eso
+ * toda tabla con datos de negocio debe estar en TABLAS_NEGOCIO: lo que se quede
+ * (p. ej. un abono) se pegaría a la venta nueva que reciba ese mismo id.
  */
 export async function borrarDatosNegocio() {
   const session = await getSession();
@@ -28,14 +30,19 @@ export async function borrarDatosNegocio() {
     for (const tabla of TABLAS_NEGOCIO) {
       await conn.query(`TRUNCATE TABLE \`${tabla}\``);
     }
-    await conn.query('SET FOREIGN_KEY_CHECKS = 1');
     revalidatePath('/', 'layout');
     return { success: true };
   } catch (e) {
     console.error(e);
-    return { error: 'Error al borrar los datos. Nada se modificó de forma parcial si esto ocurrió antes de completar el borrado.' };
+    return { error: 'Error al borrar los datos. Es posible que una parte ya se haya borrado; vuelve a intentarlo.' };
   } finally {
-    conn.release();
+    // La conexión regresa al pool: si no se pueden reactivar las llaves foráneas, se descarta.
+    try {
+      await conn.query('SET FOREIGN_KEY_CHECKS = 1');
+      conn.release();
+    } catch {
+      conn.destroy();
+    }
   }
 }
 

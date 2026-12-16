@@ -83,6 +83,16 @@ module/route, update `Modulo`, `MODULOS`, and `MODULO_RUTA` together, and keep t
 their own caja session from "Nueva venta" or from the abono modal (`abrirCaja` doesn't check the `caja`
 permission). The `caja` permission only gates the `/caja` screen (history and cortes).
 
+**Precios en `procesarVenta`**: the browser only sends `producto_id` and `cantidad`. Prices, marca (which
+decides the promo), `activo` and stock are read from the DB with the rows locked. The client also sends
+`totalEsperado`, the total the vendedor saw. If it differs from the server's, nothing is saved and the action
+returns `preciosActuales` so the wizard can refresh. Never accept prices or totals from the client as data.
+Compare money with `centavos()`, never with raw decimals.
+
+**Respaldo y borrado**: `/api/export/backup` dumps every table in the DB plus its triggers, so new tables are
+included automatically. `borrarDatosNegocio` uses a fixed list (`TABLAS_NEGOCIO`): add any new business table
+there, because the wipe restarts ids and leftover rows would attach to new ones.
+
 **Ventas a crédito / abonos** (`database/migrations/006_ventas_abonos.sql`, `src/actions/ventas.ts`): a venta
 has `tipo_venta` (`contado` | `credito`); a `credito` sale can be created with no initial payment, so
 `ventas.metodo_pago` is nullable — each partial payment lives in its own `abonos` row with its own

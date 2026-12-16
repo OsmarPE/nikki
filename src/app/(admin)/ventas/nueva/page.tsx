@@ -1,14 +1,20 @@
 import { getSesionAbiertaDetalle } from '@/actions/caja';
+import { getSession } from '@/lib/auth';
+import { tienePermiso } from '@/lib/permisos';
 import CajaGateway from './caja-gateway';
+import { SinPermisoVender } from './sin-permiso';
 
 export default async function NuevaVentaPage({
   searchParams,
 }: {
   searchParams: Promise<{ sustituir?: string }>;
 }) {
-  const [sesion, { sustituir }] = await Promise.all([getSesionAbiertaDetalle(), searchParams]);
+  const [session, sesion, { sustituir }] = await Promise.all([getSession(), getSesionAbiertaDetalle(), searchParams]);
+  const cambiarNota = !!sustituir && /^\d+$/.test(sustituir);
+  if (!tienePermiso(session, 'ventas', cambiarNota ? 'editar' : 'crear')) return <SinPermisoVender cambiarNota={cambiarNota} />;
+
   // Al cambiar productos de un apartado sin caja abierta: después de abrirla se sigue con ese cambio.
-  const destino = sustituir && /^\d+$/.test(sustituir)
+  const destino = cambiarNota
     ? `/ventas/nueva/wizard?sustituir=${sustituir}`
     : '/ventas/nueva/wizard';
 

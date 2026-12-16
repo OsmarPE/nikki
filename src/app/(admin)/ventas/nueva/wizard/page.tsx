@@ -4,6 +4,9 @@ import { getSesionAbierta } from '@/actions/caja';
 import { getClientes } from '@/actions/clientes';
 import { getProductos } from '@/actions/productos';
 import { getNotaParaSustituir } from '@/actions/ventas';
+import { getSession } from '@/lib/auth';
+import { tienePermiso } from '@/lib/permisos';
+import { SinPermisoVender } from '../sin-permiso';
 import NuevaVentaClient from './nueva-venta-client';
 
 // `?sustituir=<id>`: cambiar productos de un apartado. El wizard arranca con los
@@ -16,6 +19,11 @@ export default async function WizardVentaPage({
 }) {
   const { sustituir } = await searchParams;
   const sustituirId = sustituir && /^\d+$/.test(sustituir) ? Number(sustituir) : null;
+
+  const session = await getSession();
+  if (!tienePermiso(session, 'ventas', sustituirId ? 'editar' : 'crear')) {
+    return <SinPermisoVender cambiarNota={sustituirId !== null} />;
+  }
 
   const [sesion, clientes, productos, nota] = await Promise.all([
     getSesionAbierta(),

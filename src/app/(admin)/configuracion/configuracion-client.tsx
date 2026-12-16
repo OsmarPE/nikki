@@ -483,6 +483,7 @@ export default function ConfiguracionClient({ usuarios: initial, usuarioActualId
                   Descarga un archivo .sql con la estructura y todos los datos actuales
                   (productos, ventas, clientes, usuarios, etc.). Guárdalo en un lugar seguro:
                   incluye información sensible como las contraseñas cifradas de los usuarios.
+                  No incluye las fotos de los productos.
                 </p>
               </div>
             </div>

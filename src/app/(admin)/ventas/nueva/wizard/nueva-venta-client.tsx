@@ -1306,7 +1306,8 @@ export default function NuevaVentaClient({
       : null;
     startTransition(async () => {
       const r = await procesarVenta({
-        lineas,
+        lineas: lineas.map(l => ({ producto_id: l.producto.id, cantidad: l.cantidad })),
+        totalEsperado:  carrito.total,
         tipo_venta:     tipoVenta,
         metodo_pago:    tipoVenta === 'contado' ? metodo : undefined,
         cliente_id:     cliente?.id ?? null,
@@ -1316,7 +1317,16 @@ export default function NuevaVentaClient({
         abonoInicial,
         sustituyeA: sustituir?.id ?? null,
       });
-      if (r?.error) { toast.error(r.error); return; }
+      if (r.error) {
+        toast.error(r.error);
+        // Cambió un precio a media captura: el resumen se actualiza para revisarlo antes de cobrar.
+        if (r.preciosActuales) {
+          const actuales = new Map(r.preciosActuales.map(p => [p.id, p]));
+          setLineas(prev => prev.map(l => ({ ...l, producto: { ...l.producto, ...actuales.get(l.producto.id) } })));
+          setMontoRecibido('');
+        }
+        return;
+      }
       const saldoPendiente = tipoVenta === 'credito'
         ? Math.max(0, carrito.total - abonadoPrevio - (abonoInicial?.monto ?? 0)) : 0;
       setExitosa({
