@@ -125,20 +125,30 @@
    un tono más claro, con texto oscuro encima, para que se lea bien. */
 html[data-color] {
   --primary: var(--tono);
-  --primary-foreground: oklch(0.985 0 0);
+  --primary-foreground: white;
   --ring: var(--tono);
+  /* Texto principal: el mismo color, casi negro. El gris secundario no cambia. */
+  --texto: color-mix(in oklab, var(--tono) var(--fuerza-texto, 60%), black);
+  --foreground: var(--texto);
+  --card-foreground: var(--texto);
+  --popover-foreground: var(--texto);
+  --secondary-foreground: var(--texto);
+  --accent-foreground: var(--texto);
+  --sidebar-foreground: var(--texto);
+  --sidebar-accent-foreground: var(--texto);
   --accent: color-mix(in oklab, var(--tono) 9%, var(--background));
   --sidebar-primary: var(--tono);
   --sidebar-accent: color-mix(in oklab, var(--tono) 12%, var(--sidebar));
   --sidebar-ring: var(--tono);
 }
-html[data-color='rosa']   { --tono: #92678e; }
+html[data-color='rosa']   { --tono: #92678e; --fuerza-texto: 78%; } /* es un tono apagado: con 60% se veía negro */
 html[data-color='azul']   { --tono: #2563eb; }
 html[data-color='morado'] { --tono: #6d3fd4; }
 html[data-color='verde']  { --tono: #0f7a4f; }
 
 .dark[data-color] {
   --primary-foreground: oklch(0.205 0 0);
+  --texto: color-mix(in oklab, var(--tono) 45%, white);
   --accent: color-mix(in oklab, var(--tono) 18%, var(--background));
   --sidebar-accent: color-mix(in oklab, var(--tono) 20%, var(--sidebar));
 }

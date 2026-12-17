@@ -88,7 +88,7 @@ export default function SeccionApariencia() {
         </div>
       </SeccionAjustes>
 
-      <SeccionAjustes titulo="Color" descripcion="Cambia los botones principales y lo que está seleccionado">
+      <SeccionAjustes titulo="Color" descripcion="Cambia los botones, el texto principal y lo que está seleccionado">
         <div role="radiogroup" aria-label="Color" className="flex flex-wrap gap-x-5 gap-y-3">
           {COLORES.map(c => {
             const activa = color === c.value;
