@@ -17,7 +17,7 @@ import { FormField, FieldGroup } from '@/components/ui/form-field';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Text } from '@/components/ui/text';
 import { crearCliente, actualizarCliente, eliminarCliente, verificarDependenciasCliente } from '@/actions/clientes';
-import { formatDate, todayLocal } from '@/lib/utils';
+import { formatDateShort, todayLocal } from '@/lib/utils';
 import { zodResolver, clienteSchema, type ClienteFormValues } from '@/lib/validations';
 import type { Cliente } from '@/types';
 
@@ -272,7 +272,7 @@ export default function ClientesClient({ clientes: initial }: { clientes: Client
                       {c.email ?? <span className="text-muted-foreground/50 italic">—</span>}
                     </TableCell>
                     <TableCell className="hidden sm:table-cell text-xs text-muted-foreground">
-                      {formatDate(c.creado_at)}
+                      {formatDateShort(c.creado_at)}
                     </TableCell>
                     <TableCell>
                       <div className="flex justify-end">
@@ -295,7 +295,7 @@ export default function ClientesClient({ clientes: initial }: { clientes: Client
                   </div>
                   <div>
                     <p className="font-medium text-sm leading-tight">{c.nombre}</p>
-                    <p className="text-[11px] text-muted-foreground mt-0.5">{formatDate(c.creado_at)}</p>
+                    <p className="text-[11px] text-muted-foreground mt-0.5">{formatDateShort(c.creado_at)}</p>
                   </div>
                 </div>
                 <div className="-mr-1 -mt-0.5">

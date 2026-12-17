@@ -13,7 +13,7 @@ import { DataTable } from '@/components/ui/data-table';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Text } from '@/components/ui/text';
 import { eliminarProducto } from '@/actions/productos';
-import { formatCurrency, formatDateShort, todayLocal } from '@/lib/utils';
+import { contar, formatCurrency, formatDateShort, todayLocal } from '@/lib/utils';
 import { ProductoThumb } from '@/components/ui-custom/producto-thumb';
 import { productosFiltrosQuery, guardarRetornoProductos, coincideStock, type ProductosFiltros, type FiltroStock } from '@/lib/productos-filtros';
 import type { Producto, Categoria, Marca, Coleccion } from '@/types';
@@ -325,7 +325,7 @@ export default function ProductosClient({ productos, categorias, marcas, colecci
       accessorKey: 'stock', header: 'Stock',
       cell: ({ row }) => (
         <Badge variant={Number(row.original.stock) > 0 ? 'outline' : 'destructive'} className="font-mono text-xs">
-          {row.original.stock ?? 0} pzas
+          {contar(row.original.stock, 'pza', 'pzas')}
         </Badge>
       ),
     },

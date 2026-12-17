@@ -5,7 +5,7 @@ import { useState, useTransition, useMemo, useCallback } from 'react';
 import { toast } from 'sonner';
 import { ColumnDef } from '@tanstack/react-table';
 import { Button } from '@/components/ui/button';
-import { ClipboardList, X, Package, ArrowUpCircle, ArrowDownCircle, Search, Check, Trash2Icon } from 'lucide-react';
+import { ClipboardList, X, ArrowUpCircle, ArrowDownCircle, Search, Check, Trash2Icon } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { Dialog as DialogPrimitive } from '@base-ui/react/dialog';
@@ -15,10 +15,11 @@ import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { FormField, TextareaField } from '@/components/ui/form-field';
 import { Text } from '@/components/ui/text';
 import { registrarMovimientosBatch, eliminarMovimiento, type MovimientoBatchLinea } from '@/actions/inventario';
-import { formatDateTime, cn } from '@/lib/utils';
+import { formatDateTimeShort, cn } from '@/lib/utils';
 import { tienePunteroFino } from '@/lib/dispositivo';
 import { leerUltimoFolio, guardarUltimoFolio } from '@/lib/ultimo-folio';
 import { movimientosBatchSchema } from '@/lib/validations';
+import { ProductoThumb } from '@/components/ui-custom/producto-thumb';
 import { PaginacionLista } from '@/components/ui-custom/paginacion-lista';
 import { useFiltrosUrl } from '@/hooks/use-filtros-url';
 import { POR_PAGINA, type Pagina } from '@/lib/pagina';
@@ -52,14 +53,7 @@ function ProductoCard({ p, onClick, added }: { p: Producto; onClick: () => void;
         added ? 'border-foreground/30 bg-muted/40' : 'border-border hover:border-foreground/30 hover:bg-muted/40',
       )}
     >
-      {p.imagen_url ? (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img src={p.imagen_url} alt={p.nombre} className="h-9 w-9 rounded-md object-cover shrink-0" />
-      ) : (
-        <div className="h-9 w-9 rounded-md bg-muted flex items-center justify-center shrink-0">
-          <Package size={13} className="text-muted-foreground" />
-        </div>
-      )}
+      <ProductoThumb src={p.imagen_url ?? null} alt={p.nombre} className="h-9 w-9" />
       <div className="flex-1 min-w-0">
         <p className="text-xs font-medium truncate">{p.nombre}</p>
         <span className="text-[10px] font-mono text-muted-foreground">{p.sku}</span>
@@ -142,14 +136,7 @@ function LineaRow({
   return (
     <div className="flex items-center gap-2.5 py-2 border-b border-border/60 last:border-b-0">
       <div className="flex items-center gap-2.5 flex-1 min-w-0">
-        {linea.producto.imagen_url ? (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img src={linea.producto.imagen_url} alt={linea.producto.nombre} className="h-9 w-9 rounded-md object-cover shrink-0" />
-        ) : (
-          <div className="h-9 w-9 rounded-md bg-muted flex items-center justify-center shrink-0">
-            <Package size={13} className="text-muted-foreground" />
-          </div>
-        )}
+        <ProductoThumb src={linea.producto.imagen_url ?? null} alt={linea.producto.nombre} className="h-9 w-9" />
         <div className="min-w-0">
           <p className="text-xs font-medium truncate">{linea.producto.nombre}</p>
           <span className="text-[10px] font-mono text-muted-foreground">{linea.producto.sku} · {stock} disp.</span>
@@ -487,7 +474,7 @@ export default function InventarioClient({
         </div>
       ),
     },
-    { accessorKey: 'creado_at', header: 'Fecha', cell: ({ row }) => <span className="text-muted-foreground text-sm tabular-nums">{formatDateTime(row.original.creado_at)}</span> },
+    { accessorKey: 'creado_at', header: 'Fecha', cell: ({ row }) => <span className="text-muted-foreground text-sm tabular-nums">{formatDateTimeShort(row.original.creado_at)}</span> },
     ...(permisos.eliminar ? [{
       id: 'actions', header: '',
       cell: ({ row }: { row: { original: MovimientoInventario } }) => (

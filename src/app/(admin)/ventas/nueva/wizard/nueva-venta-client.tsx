@@ -20,6 +20,8 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/u
 import { Dialog as DialogPrimitive } from '@base-ui/react/dialog';
 import { FormField } from '@/components/ui/form-field';
 import { PaginationControls } from '@/components/ui/pagination-controls';
+import { FotoProducto } from '@/components/ui-custom/foto-producto';
+import { ProductoThumb } from '@/components/ui-custom/producto-thumb';
 import { cn } from '@/lib/utils';
 import { tienePunteroFino } from '@/lib/dispositivo';
 import { centavos, formatCurrency } from '@/lib/utils';
@@ -247,15 +249,7 @@ function PasoProductos({
               <div key={item.producto.id} className="grid grid-cols-[1fr_120px_100px_32px] gap-3 px-4 py-3 items-center">
                 {/* Info producto */}
                 <div className="flex items-center gap-2.5 min-w-0">
-                  {item.producto.imagen_url ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img src={item.producto.imagen_url} alt={item.producto.nombre}
-                      className="h-8 w-8 rounded-md object-cover shrink-0" />
-                  ) : (
-                    <div className="h-8 w-8 rounded-md bg-muted flex items-center justify-center shrink-0">
-                      <Package size={13} className="text-muted-foreground" />
-                    </div>
-                  )}
+                  <ProductoThumb src={item.producto.imagen_url ?? null} alt={item.producto.nombre} />
                   <div className="min-w-0">
                     <p className="text-sm font-medium truncate">{item.producto.nombre}</p>
                     <div className="flex items-center gap-1.5 mt-0.5">
@@ -1015,18 +1009,16 @@ function TarjetaProducto({ p, enCarrito, onClick }: {
     >
       {/* Imagen */}
       <div className="relative aspect-square w-full bg-muted overflow-hidden">
-        {p.imagen_url ? (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img
-            src={p.imagen_url}
-            alt={p.nombre}
-            className="w-full h-full object-cover transition-transform group-hover:scale-105"
-          />
-        ) : (
-          <div className="w-full h-full flex items-center justify-center">
-            <Package size={28} className="text-muted-foreground/40" />
-          </div>
-        )}
+        <FotoProducto
+          src={p.imagen_url}
+          alt={p.nombre}
+          className="w-full h-full object-cover transition-transform group-hover:scale-105"
+          respaldo={
+            <div className="w-full h-full flex items-center justify-center">
+              <Package size={28} className="text-muted-foreground/40" />
+            </div>
+          }
+        />
         <Badge
           variant={sinStock ? 'destructive' : 'outline'}
           className={cn(

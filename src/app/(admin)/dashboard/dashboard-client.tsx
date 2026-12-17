@@ -14,7 +14,7 @@ import { Text } from '@/components/ui/text';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { getDashboardByRange, type DashboardRangeData } from '@/actions/ventas';
-import { formatCurrency, todayLocal, monthStartLocal, yesterdayLocal } from '@/lib/utils';
+import { contar, formatCurrency, formatDateShort, todayLocal, monthStartLocal, yesterdayLocal } from '@/lib/utils';
 
 // ─── Utilidades de fecha ──────────────────────────────────────────────────────
 // Usar funciones de utils que respetan la zona horaria local de la app
@@ -38,11 +38,9 @@ function ChartTooltip({ active, payload, label }: {
   label?: string;
 }) {
   if (!active || !payload?.length) return null;
-  const [year, month, day] = (label ?? '').split('-');
-  const fecha = `${day}/${month}/${year}`;
   return (
     <div className="rounded-lg border border-border bg-popover px-3 py-2 shadow-md text-xs">
-      <p className="text-muted-foreground mb-1">{fecha}</p>
+      <p className="text-muted-foreground mb-1">{formatDateShort(`${label} 12:00:00`)}</p>
       <p className="font-semibold text-foreground">{formatCurrency(payload[0].value)}</p>
     </div>
   );
@@ -135,8 +133,6 @@ export default function DashboardClient({
     return `${d}/${m}`;
   };
 
-  const maxIngresos = Math.max(...data.ventas_por_dia.map(d => Number(d.ingresos)), 0);
-
   return (
     <div className="space-y-6">
       {/* Header */}
@@ -153,10 +149,10 @@ export default function DashboardClient({
 
       {/* KPI fijos — siempre muestran hoy y el mes */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <KpiCard icon={Receipt}     label="Ventas hoy"      value={String(hoyStats.total_ventas)}              sub="transacciones" />
+        <KpiCard icon={Receipt}     label="Ventas hoy"      value={String(hoyStats.total_ventas)}              sub={hoyStats.total_ventas === 1 ? 'transacción' : 'transacciones'} />
         <KpiCard icon={TrendingUp}  label="Ingresos hoy"    value={formatCurrency(Number(hoyStats.ingresos))}  />
-        <KpiCard icon={ShoppingCart}label="Ingresos del mes" value={formatCurrency(Number(mesStats.ingresos))} sub={`${mesStats.total_ventas} ventas`} />
-        <KpiCard icon={Package}     label="Stock total"     value={`${stockTotal} pzas`} />
+        <KpiCard icon={ShoppingCart}label="Ingresos del mes" value={formatCurrency(Number(mesStats.ingresos))} sub={contar(mesStats.total_ventas, 'venta', 'ventas')} />
+        <KpiCard icon={Package}     label="Stock total"     value={contar(stockTotal, 'pza', 'pzas')} />
       </div>
 
       {/* Chart con tabs */}
@@ -225,43 +221,43 @@ export default function DashboardClient({
               <AreaChart data={data.ventas_por_dia} margin={{ top: 4, right: 16, left: 0, bottom: 0 }}>
                 <defs>
                   <linearGradient id="gradIngresos" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%"  stopColor="hsl(var(--foreground))" stopOpacity={0.12} />
-                    <stop offset="95%" stopColor="hsl(var(--foreground))" stopOpacity={0} />
+                    <stop offset="5%"  stopColor="var(--foreground)" stopOpacity={0.12} />
+                    <stop offset="95%" stopColor="var(--foreground)" stopOpacity={0} />
                   </linearGradient>
                 </defs>
                 <CartesianGrid
                   strokeDasharray="3 3"
-                  stroke="hsl(var(--border))"
+                  stroke="var(--border)"
                   vertical={false}
                 />
                 <XAxis
                   dataKey="fecha"
                   tickFormatter={formatXAxis}
-                  tick={{ fontSize: 11, fill: 'hsl(var(--muted-foreground))' }}
+                  tick={{ fontSize: 11, fill: 'var(--muted-foreground)' }}
                   axisLine={false}
                   tickLine={false}
                   interval="preserveStartEnd"
                 />
                 <YAxis
-                  tickFormatter={v => `$${(v / 1000).toFixed(0)}k`}
-                  tick={{ fontSize: 11, fill: 'hsl(var(--muted-foreground))' }}
+                  tickFormatter={v => Math.abs(v) >= 1000 ? `$${v / 1000}k` : `$${v}`}
+                  tick={{ fontSize: 11, fill: 'var(--muted-foreground)' }}
                   axisLine={false}
                   tickLine={false}
                   width={48}
-                  domain={[0, maxIngresos * 1.15 || 100]}
+                  domain={[(min: number) => Math.min(0, min), 'auto']}
                 />
-                <Tooltip content={<ChartTooltip />} cursor={{ stroke: 'hsl(var(--border))', strokeWidth: 1 }} />
+                <Tooltip content={<ChartTooltip />} cursor={{ stroke: 'var(--border)', strokeWidth: 1 }} />
                 <Area
                   type="monotone"
                   dataKey="ingresos"
-                  stroke="hsl(var(--foreground))"
+                  stroke="var(--foreground)"
                   strokeWidth={1.5}
                   fill="url(#gradIngresos)"
                   dot={data.ventas_por_dia.length <= 7
-                    ? { fill: 'hsl(var(--foreground))', r: 3, strokeWidth: 0 }
+                    ? { fill: 'var(--foreground)', r: 3, strokeWidth: 0 }
                     : false
                   }
-                  activeDot={{ r: 4, fill: 'hsl(var(--foreground))', strokeWidth: 0 }}
+                  activeDot={{ r: 4, fill: 'var(--foreground)', strokeWidth: 0 }}
                 />
               </AreaChart>
             </ResponsiveContainer>

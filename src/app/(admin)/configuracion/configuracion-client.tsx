@@ -26,7 +26,7 @@ import { Text } from '@/components/ui/text';
 import { reload } from '@/hooks/use-reload';
 import { useFontSize } from '@/hooks/use-font-size';
 import { FONT_SIZE_OPTIONS } from '@/lib/font-size';
-import { formatDate, todayLocal } from '@/lib/utils';
+import { formatDateShort, todayLocal } from '@/lib/utils';
 import {
   crearUsuario, actualizarUsuario, resetearPasswordUsuario, cambiarActivoUsuario,
   eliminarUsuario, getPermisosUsuario, guardarPermisosUsuario,
@@ -362,7 +362,7 @@ export default function ConfiguracionClient({ usuarios: initial, usuarioActualId
     {
       accessorKey: 'creado_at',
       header: 'Creado',
-      cell: ({ row }) => <span className="text-xs text-muted-foreground">{formatDate(row.original.creado_at)}</span>,
+      cell: ({ row }) => <span className="text-xs text-muted-foreground">{formatDateShort(row.original.creado_at)}</span>,
     },
     {
       id: 'actions',

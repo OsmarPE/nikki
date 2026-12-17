@@ -96,6 +96,16 @@ export function formatDateTime(value: Date | string | null | undefined): string 
   });
 }
 
+/** "1 nov 2024, 02:30 p.m." */
+export function formatDateTimeShort(value: Date | string | null | undefined): string {
+  const fecha = formatDateShort(value);
+  return fecha === '—' ? fecha : `${fecha}, ${formatTime(value)}`;
+}
+
+/** "1 pza" / "2 pzas" */
+export const contar = (n: number | string | null | undefined, uno: string, varios: string) =>
+  `${Number(n ?? 0)} ${Number(n ?? 0) === 1 ? uno : varios}`;
+
 // ─── Helpers para filtros SQL (devuelven YYYY-MM-DD en zona local) ─────────────
 
 /** "2024-11-01" — hoy en zona local */

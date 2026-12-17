@@ -167,6 +167,7 @@ the caja was opened.
 
 **Dates**: MySQL stores UTC and the store works in Mexico time. Show dates only with the helpers in `lib/utils.ts`
 (`formatDate`, `formatTime`, `todayLocal`…), never with a bare `toLocaleDateString()` or `toISOString().slice()`.
+Screens use `formatDateShort` ("17 dic 2026") or `formatDateTimeShort`; `formatDate` is for the PDF.
 In SQL, compare days with `DATE(columna - INTERVAL 6 HOUR) = ?` and `todayLocal()`, never with `CURDATE()`.
 
 **Inventory rules**: manual `salida` movements are admin-only. They must use motivo `ajuste` and need a
@@ -197,3 +198,5 @@ When changing the schema, add a new numbered migration rather than editing an ex
 - Tailwind v4 (CSS-based config, no `tailwind.config.*`); theme lives in `src/app/globals.css`.
 - Forms: `react-hook-form` + `zod` via `@hookform/resolvers`; validation schemas in `src/lib/validations.ts`.
 - Tables: `@tanstack/react-table`.
+- Product photos: `ProductoThumb` / `FotoProducto`, which show an icon when the file is missing. Don't use a bare `<img>`.
+- Theme variables are `oklch(...)`: use `var(--border)`, never `hsl(var(--border))` (invalid, the color disappears).

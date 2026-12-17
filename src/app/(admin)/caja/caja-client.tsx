@@ -16,7 +16,7 @@ import { Separator } from '@/components/ui/separator';
 import { Button } from '@/components/ui/button';
 import { CerrarCajaSheet } from '@/components/ui-custom/cerrar-caja-sheet';
 import { Text } from '@/components/ui/text';
-import { cn, formatCurrency, formatDate, formatTime, toLocalDateKey, todayLocal } from '@/lib/utils';
+import { cn, contar, formatCurrency, formatDateTimeShort, formatTime, toLocalDateKey, todayLocal } from '@/lib/utils';
 import type { SesionCajaDetalle } from '@/actions/caja';
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -41,7 +41,7 @@ function esDeHoy(v: Date | string): boolean {
 }
 
 /** La hora; si no fue hoy, con la fecha. */
-const cuando = (v: Date | string) => esDeHoy(v) ? formatTime(v) : `${formatDate(v)} ${formatTime(v)}`;
+const cuando = (v: Date | string) => esDeHoy(v) ? formatTime(v) : formatDateTimeShort(v);
 
 const UMBRAL_ALERTA_HORAS = 12;
 
@@ -77,9 +77,16 @@ function KpiCard({
   );
 }
 
+// Anchos compartidos por la cabecera y las filas, para que cada dato quede bajo su título.
+const COL_INGRESOS   = 'w-28';
+const COL_DIFERENCIA = 'w-24';
+const COL_ACCIONES   = 'w-24 shrink-0';
+
 // ─── Fila expandible de sesión ────────────────────────────────────────────────
-function FilaSesion({ s, onCerrar }: {
+function FilaSesion({ s, conAcciones, onCerrar }: {
   s: SesionCajaDetalle;
+  /** Alguna fila lleva botón: las demás dejan el hueco para no desalinear las columnas. */
+  conAcciones: boolean;
   /** Solo administradores: abre el corte de esta caja. */
   onCerrar?: () => void;
 }) {
@@ -133,14 +140,16 @@ function FilaSesion({ s, onCerrar }: {
         </div>
 
         {/* Ventas */}
-        <div className="text-right shrink-0 hidden sm:block">
+        <div className={cn('text-right shrink-0 hidden sm:block', COL_INGRESOS)}>
           <p className="text-sm font-semibold tabular-nums">{formatCurrency(Number(s.total_ventas))}</p>
-          <p className="text-[11px] text-muted-foreground">{s.num_transacciones} ventas</p>
+          <p className="text-[11px] text-muted-foreground">{contar(s.num_transacciones, 'venta', 'ventas')}</p>
         </div>
 
-        {/* Diferencia (solo cajas cerradas) */}
-        {!abierta && (
-          <div className={cn('text-right shrink-0 hidden md:block w-20', diferencia < 0 ? 'text-red-600' : diferencia > 0 ? 'text-amber-600' : 'text-green-700')}>
+        {/* Diferencia: hasta el corte no hay */}
+        {abierta ? (
+          <p className={cn('text-right shrink-0 hidden md:block text-[11px] text-muted-foreground', COL_DIFERENCIA)}>Sin corte</p>
+        ) : (
+          <div className={cn('text-right shrink-0 hidden md:block', COL_DIFERENCIA, diferencia < 0 ? 'text-red-600' : diferencia > 0 ? 'text-amber-600' : 'text-green-700')}>
             <p className="text-sm font-semibold tabular-nums">
               {diferencia === 0 ? '—' : (diferencia > 0 ? '+' : '') + formatCurrency(diferencia)}
             </p>
@@ -153,13 +162,17 @@ function FilaSesion({ s, onCerrar }: {
           {open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
         </div>
       </button>
-      {abierta && onCerrar && (
-        <Button
-          variant="outline" size="sm" className="mr-4 shrink-0"
-          aria-label={`Cerrar la caja de ${s.usuario_nombre}`} onClick={onCerrar}
-        >
-          <LockKeyhole size={13} /> Cerrar
-        </Button>
+      {conAcciones && (
+        <div className={cn(COL_ACCIONES, !(abierta && onCerrar) && 'hidden sm:block')}>
+          {abierta && onCerrar && (
+            <Button
+              variant="outline" size="sm"
+              aria-label={`Cerrar la caja de ${s.usuario_nombre}`} onClick={onCerrar}
+            >
+              <LockKeyhole size={13} /> Cerrar
+            </Button>
+          )}
+        </div>
       )}
       </div>
 
@@ -251,6 +264,7 @@ export default function CajaClient({ sesiones, resumen, usuarioActualId, esAdmin
 
   const lista = tab === 'hoy' ? hoy : historial;
   const { paged: mostradas, ...pag } = usePagination(lista, { pageSize: 15 });
+  const conAcciones = esAdmin && mostradas.some(s => s.estado === 'abierta');
 
   return (
     <div className="space-y-6">
@@ -266,7 +280,7 @@ export default function CajaClient({ sesiones, resumen, usuarioActualId, esAdmin
           icon={TrendingUp}
           label="Ingresos del día"
           value={formatCurrency(Number(resumen?.ingresos_totales ?? 0))}
-          sub={`${resumen?.num_ventas ?? 0} ventas`}
+          sub={contar(resumen?.num_ventas, 'venta', 'ventas')}
           highlight
         />
         <KpiCard
@@ -313,12 +327,15 @@ export default function CajaClient({ sesiones, resumen, usuarioActualId, esAdmin
         </div>
 
         {/* Cabecera de columnas */}
-        <div className="grid grid-cols-[20px_1fr_auto_auto_24px] gap-4 px-4 py-2 bg-muted/30 border-b border-border/40">
-          <span />
-          <span className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Vendedor</span>
-          <span className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground text-right hidden sm:block">Ingresos</span>
-          <span className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground text-right hidden md:block">Diferencia</span>
-          <span />
+        <div className="flex items-center bg-muted/30 border-b border-border/40 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+          <div className="flex-1 min-w-0 flex items-center gap-4 px-4 py-2">
+            <span className="w-2 shrink-0" />
+            <span className="flex-1">Vendedor</span>
+            <span className={cn('text-right hidden sm:block', COL_INGRESOS)}>Ingresos</span>
+            <span className={cn('text-right hidden md:block', COL_DIFERENCIA)}>Diferencia</span>
+            <span className="w-3.5 shrink-0" />
+          </div>
+          {conAcciones && <span className={cn(COL_ACCIONES, 'hidden sm:block')} />}
         </div>
 
         {/* Filas */}
@@ -332,7 +349,7 @@ export default function CajaClient({ sesiones, resumen, usuarioActualId, esAdmin
             </div>
           ) : (
             mostradas.map(s => (
-              <FilaSesion key={s.id} s={s} onCerrar={esAdmin ? () => setCerrando(s) : undefined} />
+              <FilaSesion key={s.id} s={s} conAcciones={conAcciones} onCerrar={esAdmin ? () => setCerrando(s) : undefined} />
             ))
           )}
         </div>

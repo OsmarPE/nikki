@@ -1,4 +1,5 @@
 /* eslint-disable @next/next/no-img-element -- fotos servidas por /nota/[token]/foto y logo estático */
+import { FotoProducto } from '@/components/ui-custom/foto-producto';
 import { cache } from 'react';
 import type { Metadata } from 'next';
 import { headers } from 'next/headers';
@@ -183,13 +184,14 @@ export default async function NotaPublicaPage({ params }: { params: Promise<{ to
                 : img?.startsWith('http') ? img : null;
               return (
                 <div key={d.id} className="flex items-center gap-3">
-                  {src ? (
-                    <img src={src} alt="" className="h-12 w-12 shrink-0 rounded-[10px] object-cover" />
-                  ) : (
-                    <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-[10px] bg-[#f4edf3]">
-                      <Package size={18} className="text-[#855c80]/60" />
-                    </div>
-                  )}
+                  <FotoProducto
+                    src={src} alt="" className="h-12 w-12 shrink-0 rounded-[10px] object-cover"
+                    respaldo={
+                      <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-[10px] bg-[#f4edf3]">
+                        <Package size={18} className="text-[#855c80]/60" />
+                      </div>
+                    }
+                  />
                   <div className="min-w-0">
                     <p className="truncate text-sm font-medium">{d.producto_nombre}</p>
                     <p className="text-xs text-[#6f6a72]">{d.cantidad} {Number(d.cantidad) === 1 ? 'pieza' : 'piezas'}</p>

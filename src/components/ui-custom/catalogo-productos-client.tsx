@@ -10,7 +10,7 @@ import { Input } from '@/components/ui/input';
 import { DataTable } from '@/components/ui/data-table';
 import { Text } from '@/components/ui/text';
 import { ProductoThumb } from '@/components/ui-custom/producto-thumb';
-import { formatCurrency } from '@/lib/utils';
+import { contar, formatCurrency } from '@/lib/utils';
 import { productosFiltrosQuery } from '@/lib/productos-filtros';
 import type { Producto } from '@/types';
 
@@ -100,7 +100,7 @@ export default function CatalogoProductosClient({ tipo, nombre, archivada, produ
         accessorKey: 'stock', header: 'Stock',
         cell: ({ row }) => (
           <Badge variant={Number(row.original.stock) > 0 ? 'outline' : 'destructive'} className="font-mono text-xs">
-            {row.original.stock ?? 0} pzas
+            {contar(row.original.stock, 'pza', 'pzas')}
           </Badge>
         ),
       },

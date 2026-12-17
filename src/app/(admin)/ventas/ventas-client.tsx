@@ -13,7 +13,7 @@ import { Calendar } from '@/components/ui/calendar';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Text } from '@/components/ui/text';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { cn, formatCurrency, formatDate, formatDateShort, formatDateTime, formatTime, todayLocal } from '@/lib/utils';
+import { cn, formatCurrency, formatDateShort, formatDateTimeShort, formatTime, todayLocal } from '@/lib/utils';
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Banknote, CreditCard, ArrowRightLeft, Wallet, X, PlusCircle, CalendarIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -167,7 +167,7 @@ function buildAbonoColumns(router: ReturnType<typeof useRouter>): ColumnDef<Abon
     {
       accessorKey: 'creado_at',
       header: 'Cobrado el',
-      cell: ({ row }) => <span className="text-sm">{formatDateTime(row.original.creado_at)}</span>,
+      cell: ({ row }) => <span className="text-sm">{formatDateTimeShort(row.original.creado_at)}</span>,
     },
     {
       accessorKey: 'folio',
@@ -226,7 +226,7 @@ function buildAbonoColumns(router: ReturnType<typeof useRouter>): ColumnDef<Abon
     {
       accessorKey: 'venta_creado_at',
       header: 'Venta del',
-      cell: ({ row }) => <span className="text-muted-foreground text-sm">{formatDate(row.original.venta_creado_at)}</span>,
+      cell: ({ row }) => <span className="text-muted-foreground text-sm">{formatDateShort(row.original.venta_creado_at)}</span>,
     },
   ];
 }

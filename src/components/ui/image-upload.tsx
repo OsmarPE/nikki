@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { ImageIcon, Upload, X, AlertCircle } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
@@ -15,11 +15,8 @@ export function ImageUpload({ value, onChange, className }: ImageUploadProps) {
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
-  const [broken, setBroken] = useState(false);
-
-  useEffect(() => {
-    setBroken(false);
-  }, [value]);
+  const [rota, setRota] = useState<string | null>(null);
+  const broken = !!value && rota === value;
 
   async function upload(file: File) {
     setError(null);
@@ -58,7 +55,8 @@ export function ImageUpload({ value, onChange, className }: ImageUploadProps) {
           <img
             src={value}
             alt="Preview"
-            onError={() => setBroken(true)}
+            ref={el => { if (el?.complete && el.naturalWidth === 0) setRota(value); }}
+            onError={() => setRota(value)}
             className="w-full h-full object-cover"
           />
           {/* Overlay con botón quitar */}

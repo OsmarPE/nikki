@@ -7,6 +7,7 @@ import { calcularCarrito } from '@/lib/promocion';
 import { centavos, todayLocal, monthStartLocal } from '@/lib/utils';
 import { esClaveOperacion } from '@/lib/clave-operacion';
 import { tienePermiso } from '@/lib/permisos';
+import { rellenarDias } from '@/lib/rellenar-dias';
 import type { RowDataPacket, ResultSetHeader, PoolConnection } from 'mysql2/promise';
 import type { Producto, Cliente } from '@/types';
 import { validarOpciones, type ExportVentasOpciones } from '@/lib/export-ventas';
@@ -798,7 +799,8 @@ export async function getDashboardByRange(
     if (existente) existente.ingresos += Number(row.monto);
     else porDia.set(row.fecha, { fecha: row.fecha, ventas: 0, ingresos: Number(row.monto) });
   }
-  const ventasPorDia = Array.from(porDia.values()).sort((a, b) => a.fecha.localeCompare(b.fecha));
+  const ventasPorDia = rellenarDias(
+    Array.from(porDia.values()).sort((a, b) => a.fecha.localeCompare(b.fecha)), desde, hasta);
 
   const [resumen] = await pool.query<RowDataPacket[]>(
     `SELECT

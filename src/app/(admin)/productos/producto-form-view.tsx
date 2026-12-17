@@ -21,7 +21,7 @@ import { PiezasFolioFields, validarPiezasFolio } from '@/components/ui-custom/pi
 import { crearProducto, actualizarProducto, eliminarProducto } from '@/actions/productos';
 import { registrarMovimientosBatch } from '@/actions/inventario';
 import { guardarUltimoFolio } from '@/lib/ultimo-folio';
-import { cn, formatCurrency, formatDate } from '@/lib/utils';
+import { cn, formatCurrency, formatDateShort } from '@/lib/utils';
 import { urlRetornoProductos } from '@/lib/productos-filtros';
 import { zodResolver, productoSchema, type ProductoFormValues } from '@/lib/validations';
 import type { Producto, Categoria, Marca, Coleccion, MovimientoInventario } from '@/types';
@@ -296,7 +296,7 @@ export default function ProductoFormView({
           )}
           <div className="ml-auto">
             <span className="text-[11px] text-muted-foreground">
-              Creado {formatDate(producto?.creado_at ?? '')}
+              Creado {formatDateShort(producto?.creado_at ?? '')}
             </span>
           </div>
         </div>
@@ -498,7 +498,7 @@ export default function ProductoFormView({
                           {m.referencia ?? '—'}
                         </td>
                         <td className="px-3 py-2.5 text-right text-muted-foreground text-xs">
-                          {formatDate(m.creado_at)}
+                          {formatDateShort(m.creado_at)}
                         </td>
                       </tr>
                     ))}

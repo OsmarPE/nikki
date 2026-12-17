@@ -136,8 +136,8 @@ export default function CuentasPorCobrarClient({ cuentas }: { cuentas: CuentaPor
   return (
     <div className="space-y-5">
       <div>
-        <Text as="h2" variant="title">Cuentas por cobrar</Text>
-        <Text variant="description">Ventas a crédito con saldo pendiente</Text>
+        <Text as="h2" variant="title">Abonos</Text>
+        <Text variant="description">Cuentas por cobrar: ventas a crédito con saldo pendiente</Text>
       </div>
 
       <Card className="px-4 py-4 max-w-xs">
