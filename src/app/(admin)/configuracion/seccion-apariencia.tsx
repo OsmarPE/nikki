@@ -58,7 +58,7 @@ function MiniaturaModo({ modo, color }: { modo: Modo; color: string }) {
   );
 }
 
-export default function AparienciaClient() {
+export default function SeccionApariencia() {
   const { fontSize, setFontSize } = useFontSize();
   const { modo, color, setModo, setColor } = useTema();
   const muestra = COLORES.find(c => c.value === color)!.muestra;

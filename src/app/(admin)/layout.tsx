@@ -1,7 +1,7 @@
 import { exigirSesion } from '@/lib/auth';
 import { redirect } from 'next/navigation';
 import { SidebarInset, SidebarProvider, SidebarTrigger } from '@/components/ui/sidebar';
-import { PanelSidebar } from '@/components/panel-sidebar';
+import { AppSidebar } from '@/components/app-sidebar';
 import { MODULOS, tieneAccesoModulo } from '@/lib/permisos';
 
 export default async function AdminLayout({ children }: { children: React.ReactNode }) {
@@ -13,7 +13,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
 
   return (
     <SidebarProvider>
-      <PanelSidebar nombre={session.nombre} rol={session.rol} permisos={session.permisos} />
+      <AppSidebar nombre={session.nombre} rol={session.rol} permisos={session.permisos} />
       {/* min-w-0: sin esto el área de contenido crece al ancho de la tabla más ancha y en
           tablet toda la página se desplaza de lado; así solo la tabla hace scroll horizontal. */}
       <SidebarInset className="min-w-0">

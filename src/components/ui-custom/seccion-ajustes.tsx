@@ -1,6 +1,4 @@
-import { Text } from '@/components/ui/text';
-
-// Página de Configuración: título, descripción y secciones separadas por líneas finas.
+// Contenido de una sección de Configuración: título, descripción y bloques separados por líneas finas.
 export function PaginaAjustes({ titulo, descripcion, accion, children }: {
   titulo: string;
   descripcion: string;
@@ -8,11 +6,11 @@ export function PaginaAjustes({ titulo, descripcion, accion, children }: {
   children: React.ReactNode;
 }) {
   return (
-    <div className="mx-auto max-w-3xl">
-      <div className="flex flex-wrap items-end justify-between gap-3 border-b border-border pb-6">
+    <div className="max-w-4xl">
+      <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border pb-5">
         <div>
-          <Text as="h2" variant="title">{titulo}</Text>
-          <Text variant="description">{descripcion}</Text>
+          <h3 className="text-base font-semibold">{titulo}</h3>
+          <p className="text-sm text-muted-foreground">{descripcion}</p>
         </div>
         {accion}
       </div>
@@ -29,7 +27,7 @@ export function SeccionAjustes({ titulo, descripcion, children }: {
   return (
     <section className="space-y-4 py-6">
       <div>
-        <h3 className="text-sm font-medium">{titulo}</h3>
+        <h4 className="text-sm font-medium">{titulo}</h4>
         <p className="text-sm text-muted-foreground">{descripcion}</p>
       </div>
       {children}

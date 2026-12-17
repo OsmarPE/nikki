@@ -347,18 +347,23 @@ function CatalogoSkeleton({ titulo }: { titulo: string }) {
 
 function ConfiguracionSkeleton() {
   return (
-    <div className="mx-auto max-w-3xl">
-      <div className="border-b border-border pb-6"><SkeletonHeader withButton={false} /></div>
-      <div className="divide-y divide-border">
-        {Array.from({ length: 3 }).map((_, i) => (
-          <div key={i} className="space-y-4 py-6">
-            <div className="space-y-1.5">
-              <Skeleton className="h-4 w-28" />
-              <Skeleton className="h-4 w-64" />
+    <div className="space-y-6">
+      <SkeletonHeader withButton={false} />
+      <div className="flex flex-col gap-6 md:flex-row md:gap-8">
+        <div className="shrink-0 space-y-2 border-b border-border pb-6 md:w-48 md:border-b-0 md:pb-0">
+          {Array.from({ length: 3 }).map((_, i) => <Skeleton key={i} className="h-8 w-full rounded-md" />)}
+        </div>
+        <div className="min-w-0 flex-1 space-y-8 md:min-h-[60vh] md:border-l md:border-border md:pl-8">
+          {Array.from({ length: 3 }).map((_, i) => (
+            <div key={i} className="space-y-4">
+              <div className="space-y-1.5">
+                <Skeleton className="h-4 w-28" />
+                <Skeleton className="h-4 w-64 max-w-full" />
+              </div>
+              <Skeleton className="h-20 w-full max-w-xl rounded-xl" />
             </div>
-            <Skeleton className="h-20 w-full max-w-xl rounded-xl" />
-          </div>
-        ))}
+          ))}
+        </div>
       </div>
     </div>
   );

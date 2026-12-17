@@ -180,7 +180,7 @@ function PermisosForm({
 }
 
 // ─── Componente principal ───────────────────────────────────────────────────────
-export default function UsuariosClient({ usuarios: initial, usuarioActualId }: Props) {
+export default function SeccionUsuarios({ usuarios: initial, usuarioActualId }: Props) {
   const [usuarios] = useState(initial);
   const [sheet, setSheet] = useState<{ modo: 'crear' | 'editar'; usuario?: Usuario } | null>(null);
   const [passwordTarget, setPasswordTarget] = useState<Usuario | null>(null);

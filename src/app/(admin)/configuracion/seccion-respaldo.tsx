@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button';
 import { PaginaAjustes, SeccionAjustes } from '@/components/ui-custom/seccion-ajustes';
 import { todayLocal } from '@/lib/utils';
 
-export default function RespaldoClient() {
+export default function SeccionRespaldo() {
   const [descargando, setDescargando] = useState(false);
 
   async function handleDescargarBackup() {
