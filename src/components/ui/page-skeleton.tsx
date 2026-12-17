@@ -347,19 +347,18 @@ function CatalogoSkeleton({ titulo }: { titulo: string }) {
 
 function ConfiguracionSkeleton() {
   return (
-    <div className="space-y-6">
-      <SkeletonHeader withButton={false} />
-      <div className="flex items-center gap-1.5 border-b border-border pb-px">
+    <div className="mx-auto max-w-3xl">
+      <div className="border-b border-border pb-6"><SkeletonHeader withButton={false} /></div>
+      <div className="divide-y divide-border">
         {Array.from({ length: 3 }).map((_, i) => (
-          <Skeleton key={i} className="h-7 w-32 rounded-md" />
+          <div key={i} className="space-y-4 py-6">
+            <div className="space-y-1.5">
+              <Skeleton className="h-4 w-28" />
+              <Skeleton className="h-4 w-64" />
+            </div>
+            <Skeleton className="h-20 w-full max-w-xl rounded-xl" />
+          </div>
         ))}
-      </div>
-      <div className="space-y-4 pt-1">
-        <div className="flex items-center justify-between">
-          <Skeleton className="h-8 w-64 rounded-lg" />
-          <Skeleton className="h-8 w-32 rounded-lg" />
-        </div>
-        <SkeletonTable rows={5} cols={4} withSearch={false} />
       </div>
     </div>
   );

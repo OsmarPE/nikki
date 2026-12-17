@@ -73,6 +73,9 @@
   --chart-4: oklch(0.371 0 0);
   --chart-5: oklch(0.269 0 0);
   --radius: 0.625rem;
+  --barra: #d1d1d1;
+  --barra-hover: #b0b0b0;
+  --barra-fondo: #fafafa;
   --sidebar: oklch(100% 0.00011 271.152);
   --sidebar-foreground: oklch(0.145 0 0);
   --sidebar-primary: oklch(0.205 0 0);
@@ -117,6 +120,73 @@
   --sidebar-ring: oklch(0.556 0 0);
 }
 
+/* ─── Color del panel (lib/tema.ts) ───────────────────────────────────────────
+   Sin data-color = negro. `rosa` es el color del botón del login. En oscuro se usa
+   un tono más claro, con texto oscuro encima, para que se lea bien. */
+html[data-color] {
+  --primary: var(--tono);
+  --primary-foreground: oklch(0.985 0 0);
+  --ring: var(--tono);
+  --accent: color-mix(in oklab, var(--tono) 9%, var(--background));
+  --sidebar-primary: var(--tono);
+  --sidebar-accent: color-mix(in oklab, var(--tono) 12%, var(--sidebar));
+  --sidebar-ring: var(--tono);
+}
+html[data-color='rosa']   { --tono: #92678e; }
+html[data-color='azul']   { --tono: #2563eb; }
+html[data-color='morado'] { --tono: #6d3fd4; }
+html[data-color='verde']  { --tono: #0f7a4f; }
+
+.dark[data-color] {
+  --primary-foreground: oklch(0.205 0 0);
+  --accent: color-mix(in oklab, var(--tono) 18%, var(--background));
+  --sidebar-accent: color-mix(in oklab, var(--tono) 20%, var(--sidebar));
+}
+.dark[data-color='rosa']   { --tono: #d0a5cc; }
+.dark[data-color='azul']   { --tono: #7fb0ff; }
+.dark[data-color='morado'] { --tono: #b79cff; }
+.dark[data-color='verde']  { --tono: #5fcf9d; }
+
+/* Las pantallas usan tonos fijos (bg-amber-50, text-green-700…) pensados para fondo
+   blanco. En oscuro se invierten aquí, en un solo lugar: los fondos claros pasan a
+   oscuros y los textos oscuros a claros. */
+.dark {
+  color-scheme: dark;
+  --barra: #4a4a4a;
+  --barra-hover: #636363;
+  --barra-fondo: #1a1a1a;
+
+  --color-green-50: oklch(0.26 0.04 152);
+  --color-green-100: oklch(0.31 0.055 152);
+  --color-green-200: oklch(0.38 0.07 152);
+  --color-green-300: oklch(0.47 0.09 152);
+  --color-green-700: oklch(0.81 0.15 152);
+  --color-green-800: oklch(0.87 0.12 152);
+
+  --color-amber-50: oklch(0.27 0.04 75);
+  --color-amber-100: oklch(0.32 0.055 75);
+  --color-amber-200: oklch(0.4 0.07 75);
+  --color-amber-300: oklch(0.5 0.09 75);
+  --color-amber-600: oklch(0.77 0.15 75);
+  --color-amber-700: oklch(0.82 0.14 80);
+  --color-amber-800: oklch(0.88 0.11 85);
+  --color-amber-900: oklch(0.92 0.08 88);
+
+  --color-red-50: oklch(0.26 0.05 25);
+  --color-red-200: oklch(0.39 0.09 25);
+  --color-red-300: oklch(0.48 0.12 25);
+  --color-red-600: oklch(0.72 0.17 23);
+  --color-red-700: oklch(0.79 0.13 22);
+  --color-red-800: oklch(0.86 0.09 20);
+
+  --color-zinc-100: oklch(0.28 0 0);
+  --color-zinc-200: oklch(0.36 0 0);
+  --color-zinc-300: oklch(0.5 0 0);
+  --color-zinc-400: oklch(0.65 0 0);
+  --color-zinc-500: oklch(0.71 0 0);
+  --color-zinc-700: oklch(0.87 0 0);
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/50;
@@ -133,7 +203,7 @@
   /* Opciones: auto, thin, none */
   scrollbar-width: thin; 
   /* color del thumb | color del track (fondo) */
-  scrollbar-color: #d1d1d1 #fafafa; 
+  scrollbar-color: var(--barra) var(--barra-fondo); 
 }
 
 /* 2. Soporte para Chrome, Edge y Safari (Webkit) */
@@ -147,20 +217,20 @@
 
 /* El fondo de la barra (track) */
 ::-webkit-scrollbar-track {
-  background: #fafafa; /* Un gris súper claro, casi blanco */
+  background: var(--barra-fondo); /* Un gris súper claro, casi blanco */
   border-radius: 0px; /* Bordes redondeados para que se vea moderno */
 }
 
 /* El manejador o "thumb" (la parte que arrastras) */
 ::-webkit-scrollbar-thumb {
-  background: #d1d1d1; /* Gris bajo */
+  background: var(--barra); /* Gris bajo */
   border-radius: 0px;
 }
 
 
 /* Efecto hover (opcional): un poco más oscuro al pasar el mouse */
 ::-webkit-scrollbar-thumb:hover {
-  background: #b0b0b0; 
+  background: var(--barra-hover); 
 }
 /* Palomita que se dibuja al copiar el enlace de una nota (compartir-nota.tsx). */
 @keyframes palomita-trazo { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }

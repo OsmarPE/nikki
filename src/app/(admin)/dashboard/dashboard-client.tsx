@@ -221,8 +221,8 @@ export default function DashboardClient({
               <AreaChart data={data.ventas_por_dia} margin={{ top: 4, right: 16, left: 0, bottom: 0 }}>
                 <defs>
                   <linearGradient id="gradIngresos" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%"  stopColor="var(--foreground)" stopOpacity={0.12} />
-                    <stop offset="95%" stopColor="var(--foreground)" stopOpacity={0} />
+                    <stop offset="5%"  stopColor="var(--primary)" stopOpacity={0.12} />
+                    <stop offset="95%" stopColor="var(--primary)" stopOpacity={0} />
                   </linearGradient>
                 </defs>
                 <CartesianGrid
@@ -250,14 +250,14 @@ export default function DashboardClient({
                 <Area
                   type="monotone"
                   dataKey="ingresos"
-                  stroke="var(--foreground)"
+                  stroke="var(--primary)"
                   strokeWidth={1.5}
                   fill="url(#gradIngresos)"
                   dot={data.ventas_por_dia.length <= 7
-                    ? { fill: 'var(--foreground)', r: 3, strokeWidth: 0 }
+                    ? { fill: 'var(--primary)', r: 3, strokeWidth: 0 }
                     : false
                   }
-                  activeDot={{ r: 4, fill: 'var(--foreground)', strokeWidth: 0 }}
+                  activeDot={{ r: 4, fill: 'var(--primary)', strokeWidth: 0 }}
                 />
               </AreaChart>
             </ResponsiveContainer>

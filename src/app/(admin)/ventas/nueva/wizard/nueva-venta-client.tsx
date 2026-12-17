@@ -75,8 +75,8 @@ function Stepper({ paso }: { paso: number }) {
             <div className="flex flex-col items-center gap-1.5">
               <div className={cn(
                 'h-8 w-8 rounded-full flex items-center justify-center border-2 transition-all duration-200',
-                activo    && 'border-foreground bg-foreground text-background',
-                completado && 'border-foreground bg-foreground text-background',
+                activo    && 'border-primary bg-primary text-primary-foreground',
+                completado && 'border-primary bg-primary text-primary-foreground',
                 !activo && !completado && 'border-border bg-background text-muted-foreground',
               )}>
                 {completado
@@ -96,7 +96,7 @@ function Stepper({ paso }: { paso: number }) {
             {i < PASOS.length - 1 && (
               <div className={cn(
                 'flex-1 h-px mx-3 mb-5 transition-colors duration-300',
-                paso > p.n ? 'bg-foreground' : 'bg-border',
+                paso > p.n ? 'bg-primary' : 'bg-border',
               )} />
             )}
           </div>
@@ -140,7 +140,7 @@ function SelectorDescuentoGlobal({
   const claseBoton = (activo: boolean) => cn(
     'px-2.5 py-1 rounded-md text-xs font-semibold border transition-colors',
     activo
-      ? 'bg-foreground text-background border-foreground'
+      ? 'bg-primary text-primary-foreground border-primary'
       : 'border-border hover:bg-muted',
   );
 
@@ -159,7 +159,7 @@ function SelectorDescuentoGlobal({
           </button>
         ))}
         {editando ? (
-          <label className="flex items-center rounded-md border border-foreground px-2.5 py-1 text-xs font-semibold cursor-text">
+          <label className="flex items-center rounded-md border border-primary px-2.5 py-1 text-xs font-semibold cursor-text">
             <input
               type="text"
               inputMode="numeric"
@@ -483,7 +483,7 @@ function PasoPago({
           className={cn(
             'rounded-xl border-2 px-4 py-3 text-left transition-all duration-150',
             tipoVenta === 'contado'
-              ? 'border-foreground bg-foreground text-background'
+              ? 'border-primary bg-primary text-primary-foreground'
               : 'border-border bg-background text-muted-foreground hover:border-foreground/30 hover:bg-muted/30',
           )}
         >
@@ -497,7 +497,7 @@ function PasoPago({
           className={cn(
             'rounded-xl border-2 px-4 py-3 text-left transition-all duration-150',
             tipoVenta === 'credito'
-              ? 'border-foreground bg-foreground text-background'
+              ? 'border-primary bg-primary text-primary-foreground'
               : 'border-border bg-background text-muted-foreground hover:border-foreground/30 hover:bg-muted/30',
           )}
         >
@@ -518,7 +518,7 @@ function PasoPago({
               className={cn(
                 'flex flex-col items-center gap-3 rounded-xl border-2 px-5 py-7 transition-all duration-150 text-center',
                 metodo === m.value
-                  ? 'border-foreground bg-foreground text-background'
+                  ? 'border-primary bg-primary text-primary-foreground'
                   : 'border-border bg-background text-muted-foreground hover:border-foreground/30 hover:bg-muted/30',
               )}
             >
@@ -578,7 +578,7 @@ function PasoPago({
                       className={cn(
                         'flex items-center justify-center gap-1.5 rounded-md px-2 py-2 text-xs font-medium border transition-colors',
                         abonoInicialMetodo === m.value
-                          ? 'bg-foreground text-background border-foreground'
+                          ? 'bg-primary text-primary-foreground border-primary'
                           : 'border-border hover:bg-muted',
                       )}
                     >
@@ -640,7 +640,7 @@ function PasoPago({
                     className={cn(
                       'px-3 py-1 rounded-md text-xs font-medium border transition-colors tabular-nums',
                       montoRecibido === String(billete)
-                        ? 'bg-foreground text-background border-foreground'
+                        ? 'bg-primary text-primary-foreground border-primary'
                         : 'border-border hover:bg-muted',
                     )}
                   >
@@ -653,7 +653,7 @@ function PasoPago({
                   className={cn(
                     'px-3 py-1 rounded-md text-xs font-medium border transition-colors',
                     montoRecibido === total.toFixed(2)
-                      ? 'bg-foreground text-background border-foreground'
+                      ? 'bg-primary text-primary-foreground border-primary'
                       : 'border-border hover:bg-muted',
                   )}
                 >
@@ -1001,7 +1001,7 @@ function TarjetaProducto({ p, enCarrito, onClick }: {
       disabled={sinStock}
       className={cn(
         'group flex flex-col text-left rounded-xl border bg-background overflow-hidden transition-all',
-        enCarrito > 0 ? 'border-foreground' : 'border-border',
+        enCarrito > 0 ? 'border-primary' : 'border-border',
         sinStock
           ? 'opacity-50 cursor-not-allowed'
           : 'hover:border-foreground/30 hover:shadow-md cursor-pointer',
@@ -1558,7 +1558,7 @@ export default function NuevaVentaClient({
           {PASOS.map(p => (
             <div key={p.n} className={cn(
               'h-1.5 rounded-full transition-all duration-200',
-              paso === p.n ? 'w-6 bg-foreground' : 'w-1.5 bg-border',
+              paso === p.n ? 'w-6 bg-primary' : 'w-1.5 bg-border',
             )} />
           ))}
         </div>

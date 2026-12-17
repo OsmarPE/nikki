@@ -3,9 +3,8 @@
 import { Toaster as Sonner, type ToasterProps } from 'sonner';
 import { CircleCheckIcon, InfoIcon, TriangleAlertIcon, OctagonXIcon, Loader2Icon } from 'lucide-react';
 
-// No usamos useTheme porque no hay ThemeProvider en la app.
-// La app es light-only, así que forzamos theme="light" para que sonner
-// nunca intente leer el tema del sistema y muestre negro.
+// theme="light" fijo para que sonner no lea el tema del sistema por su cuenta: los
+// colores salen de las variables de abajo, que ya cambian con el tema del panel.
 const Toaster = (props: ToasterProps) => {
   return (
     <Sonner

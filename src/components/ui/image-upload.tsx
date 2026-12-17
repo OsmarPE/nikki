@@ -64,14 +64,14 @@ export function ImageUpload({ value, onChange, className }: ImageUploadProps) {
             <button
               type="button"
               onClick={() => inputRef.current?.click()}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-white/90 text-xs font-medium text-zinc-800 hover:bg-white transition-colors"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-background/90 text-xs font-medium text-foreground hover:bg-background transition-colors"
             >
               <Upload size={13} /> Cambiar
             </button>
             <button
               type="button"
               onClick={() => onChange('')}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-white/90 text-xs font-medium text-red-600 hover:bg-white transition-colors"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-background/90 text-xs font-medium text-red-600 hover:bg-background transition-colors"
             >
               <X size={13} /> Quitar
             </button>

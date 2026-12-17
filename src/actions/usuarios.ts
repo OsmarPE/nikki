@@ -40,7 +40,7 @@ export async function crearUsuario(data: {
       `INSERT INTO usuarios (nombre, email, password_hash, rol) VALUES (?, ?, ?, ?)`,
       [nombre, email, hash, rol]
     );
-    revalidatePath('/configuracion');
+    revalidatePath('/configuracion/usuarios');
     return { success: true };
   } catch (e: unknown) {
     const err = e as { code?: string };
@@ -73,7 +73,7 @@ export async function actualizarUsuario(id: number, data: {
 
   try {
     await pool.query(`UPDATE usuarios SET ${fields} WHERE id = ?`, [...values, id]);
-    revalidatePath('/configuracion');
+    revalidatePath('/configuracion/usuarios');
     return { success: true };
   } catch (e: unknown) {
     const err = e as { code?: string };
@@ -106,7 +106,7 @@ export async function cambiarActivoUsuario(id: number, activo: boolean) {
   }
 
   await pool.query(`UPDATE usuarios SET activo = ? WHERE id = ?`, [activo ? 1 : 0, id]);
-  revalidatePath('/configuracion');
+  revalidatePath('/configuracion/usuarios');
   return { success: true };
 }
 
@@ -130,7 +130,7 @@ export async function eliminarUsuario(id: number) {
   }
 
   await pool.query(`DELETE FROM usuarios WHERE id = ?`, [id]);
-  revalidatePath('/configuracion');
+  revalidatePath('/configuracion/usuarios');
   return { success: true };
 }
 
@@ -175,7 +175,7 @@ export async function guardarPermisosUsuario(usuarioId: number, permisos: Permis
       );
     }
     await conn.commit();
-    revalidatePath('/configuracion');
+    revalidatePath('/configuracion/usuarios');
     return { success: true };
   } catch (e) {
     await conn.rollback();

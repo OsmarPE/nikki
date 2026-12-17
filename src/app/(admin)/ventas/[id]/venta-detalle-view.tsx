@@ -283,7 +283,7 @@ function CancelarNotaModal({
               <label className="flex items-center gap-2 text-sm font-medium cursor-pointer">
                 <input
                   type="checkbox"
-                  className="h-3.5 w-3.5 accent-foreground cursor-pointer"
+                  className="h-3.5 w-3.5 accent-primary cursor-pointer"
                   checked={devolver}
                   onChange={e => { setDevolver(e.target.checked); if (e.target.checked) setMontoDev(abonado.toFixed(2)); }}
                 />
@@ -322,7 +322,7 @@ function CancelarNotaModal({
                           onClick={() => setMetodoDev(m)}
                           className={cn(
                             'flex items-center justify-center gap-1.5 rounded-md px-2 py-2 text-xs font-medium border transition-colors',
-                            metodoDev === m ? 'bg-foreground text-background border-foreground' : 'border-border hover:bg-muted',
+                            metodoDev === m ? 'bg-primary text-primary-foreground border-primary' : 'border-border hover:bg-muted',
                           )}
                         >
                           {METODO_ICON[m]}
@@ -356,7 +356,7 @@ function CancelarNotaModal({
                   onClick={() => setMotivo(m)}
                   className={cn(
                     'px-2.5 py-1 rounded-md text-xs font-medium border transition-colors',
-                    motivo === m ? 'bg-foreground text-background border-foreground' : 'border-border hover:bg-muted',
+                    motivo === m ? 'bg-primary text-primary-foreground border-primary' : 'border-border hover:bg-muted',
                   )}
                 >
                   {m}

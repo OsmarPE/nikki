@@ -314,7 +314,7 @@ export default function CajaClient({ sesiones, resumen, usuarioActualId, esAdmin
               <TabsTrigger value="hoy" className="text-xs h-6 px-2.5">
                 Hoy
                 {hoy.length > 0 && (
-                  <span className="ml-1.5 inline-flex items-center justify-center rounded-full bg-foreground text-background text-[10px] font-bold min-w-[16px] h-3.5 px-1">
+                  <span className="ml-1.5 inline-flex items-center justify-center rounded-full bg-primary text-primary-foreground text-[10px] font-bold min-w-[16px] h-3.5 px-1">
                     {hoy.length}
                   </span>
                 )}

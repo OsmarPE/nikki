@@ -6,12 +6,10 @@ import { toast } from 'sonner';
 import { ColumnDef } from '@tanstack/react-table';
 import {
   MoreHorizontalIcon, PencilIcon, KeyRound, Ban, CheckCircle2,
-  Plus, ShieldCheck, Database, Download, UserRound, Lock, Trash2, Type,
+  Plus, UserRound, Lock, Trash2,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
-import { Card } from '@/components/ui/card';
-import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 import {
   DropdownMenu, DropdownMenuTrigger, DropdownMenuContent,
   DropdownMenuItem, DropdownMenuSeparator, DropdownMenuLabel,
@@ -22,11 +20,9 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { DataTable } from '@/components/ui/data-table';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { FormField } from '@/components/ui/form-field';
-import { Text } from '@/components/ui/text';
+import { PaginaAjustes } from '@/components/ui-custom/seccion-ajustes';
 import { reload } from '@/hooks/use-reload';
-import { useFontSize } from '@/hooks/use-font-size';
-import { FONT_SIZE_OPTIONS } from '@/lib/font-size';
-import { formatDateShort, todayLocal } from '@/lib/utils';
+import { formatDateShort } from '@/lib/utils';
 import {
   crearUsuario, actualizarUsuario, resetearPasswordUsuario, cambiarActivoUsuario,
   eliminarUsuario, getPermisosUsuario, guardarPermisosUsuario,
@@ -152,7 +148,7 @@ function PermisosForm({
                       <td key={a.key} className="py-2 px-1 text-center">
                         <input
                           type="checkbox"
-                          className="h-3.5 w-3.5 accent-foreground cursor-pointer"
+                          className="h-3.5 w-3.5 accent-primary cursor-pointer"
                           checked={valores[m.key]?.[a.key] ?? false}
                           onChange={e => onChange(m.key, a.key, e.target.checked)}
                         />
@@ -183,52 +179,14 @@ function PermisosForm({
   );
 }
 
-// ─── Tamaño de fuente ────────────────────────────────────────────────────────────
-function AparienciaTab() {
-  const { fontSize, setFontSize } = useFontSize();
-
-  return (
-    <Card className="p-6 max-w-xl">
-      <div className="flex items-start gap-4">
-        <div className="h-10 w-10 rounded-lg bg-muted flex items-center justify-center shrink-0">
-          <Type size={18} className="text-muted-foreground" />
-        </div>
-        <div className="flex-1 space-y-1">
-          <h3 className="text-sm font-semibold">Tamaño de fuente</h3>
-          <p className="text-xs text-muted-foreground leading-relaxed">
-            Ajusta el tamaño del texto en todo el panel. El cambio se guarda en este
-            dispositivo y aplica de inmediato.
-          </p>
-        </div>
-      </div>
-      <div className="mt-4 flex flex-wrap gap-2">
-        {FONT_SIZE_OPTIONS.map(opt => (
-          <Button
-            key={opt.value}
-            type="button"
-            size="sm"
-            variant={fontSize === opt.value ? 'default' : 'outline'}
-            onClick={() => setFontSize(opt.value)}
-          >
-            <span style={{ fontSize: `${opt.scale}em` }}>A</span>
-            <span className="ml-1.5">{opt.label}</span>
-          </Button>
-        ))}
-      </div>
-    </Card>
-  );
-}
-
 // ─── Componente principal ───────────────────────────────────────────────────────
-export default function ConfiguracionClient({ usuarios: initial, usuarioActualId }: Props) {
+export default function UsuariosClient({ usuarios: initial, usuarioActualId }: Props) {
   const [usuarios] = useState(initial);
   const [sheet, setSheet] = useState<{ modo: 'crear' | 'editar'; usuario?: Usuario } | null>(null);
   const [passwordTarget, setPasswordTarget] = useState<Usuario | null>(null);
   const [confirmTarget, setConfirmTarget] = useState<Usuario | null>(null);
   const [eliminarTarget, setEliminarTarget] = useState<Usuario | null>(null);
   const [pending, startTransition] = useTransition();
-  const [descargando, setDescargando] = useState(false);
-  const [tab, setTab] = useState<'usuarios' | 'apariencia' | 'respaldo'>('usuarios');
   const [permisosTarget, setPermisosTarget] = useState<Usuario | null>(null);
   const [permisosValores, setPermisosValores] = useState<PermisosMap>({});
   const [permisosCargando, setPermisosCargando] = useState(false);
@@ -305,23 +263,6 @@ export default function ConfiguracionClient({ usuarios: initial, usuarioActualId
       setEliminarTarget(null);
       reload();
     });
-  }
-
-  async function handleDescargarBackup() {
-    setDescargando(true);
-    try {
-      const res = await fetch('/api/export/backup');
-      if (!res.ok) { toast.error('Error al generar el respaldo.'); return; }
-      const blob = await res.blob();
-      const url  = URL.createObjectURL(blob);
-      const a    = document.createElement('a');
-      a.href     = url;
-      a.download = `backup-nikki-${todayLocal()}.sql`;
-      a.click();
-      URL.revokeObjectURL(url);
-      toast.success('Respaldo descargado.');
-    } catch { toast.error('Error de red al generar el respaldo.'); }
-    finally { setDescargando(false); }
   }
 
   const columns = useMemo<ColumnDef<Usuario>[]>(() => [
@@ -419,56 +360,19 @@ export default function ConfiguracionClient({ usuarios: initial, usuarioActualId
   ], [usuarioActualId, handleToggleActivo]);
 
   return (
-    <div className="space-y-6">
-      <div>
-        <Text as="h2" variant="title">Configuración</Text>
-        <Text variant="description">Administra usuarios, permisos y el respaldo de la base de datos</Text>
+    <PaginaAjustes
+      titulo="Usuarios y permisos"
+      descripcion="Quién puede entrar al panel y qué puede hacer"
+      accion={
+        <Button size="sm" onClick={abrirCrear}>
+          <Plus size={14} className="mr-1.5" />
+          Nuevo usuario
+        </Button>
+      }
+    >
+      <div className="py-6">
+        <DataTable columns={columns} data={usuarios} emptyMessage="Sin usuarios." pageSize={20} />
       </div>
-
-      <Tabs value={tab} onValueChange={v => setTab(v as 'usuarios' | 'apariencia' | 'respaldo')}>
-        <TabsList>
-          <TabsTrigger value="usuarios"><ShieldCheck size={13} className="mr-1.5" />Usuarios y permisos</TabsTrigger>
-          <TabsTrigger value="apariencia"><Type size={13} className="mr-1.5" />Apariencia</TabsTrigger>
-          <TabsTrigger value="respaldo"><Database size={13} className="mr-1.5" />Respaldo</TabsTrigger>
-        </TabsList>
-
-        <TabsContent value="usuarios" className="space-y-4 pt-4">
-          <div className="flex items-center justify-end">
-            <Button size="sm" variant="outline" onClick={abrirCrear}>
-              <Plus size={14} className="mr-1.5" />
-              Nuevo usuario
-            </Button>
-          </div>
-          <DataTable columns={columns} data={usuarios} emptyMessage="Sin usuarios." pageSize={20} />
-        </TabsContent>
-
-        <TabsContent value="apariencia" className="pt-4">
-          <AparienciaTab />
-        </TabsContent>
-
-        <TabsContent value="respaldo" className="pt-4">
-          <Card className="p-6 max-w-xl">
-            <div className="flex items-start gap-4">
-              <div className="h-10 w-10 rounded-lg bg-muted flex items-center justify-center shrink-0">
-                <Database size={18} className="text-muted-foreground" />
-              </div>
-              <div className="flex-1 space-y-1">
-                <h3 className="text-sm font-semibold">Respaldo de la base de datos</h3>
-                <p className="text-xs text-muted-foreground leading-relaxed">
-                  Descarga un archivo .sql con la estructura y todos los datos actuales
-                  (productos, ventas, clientes, usuarios, etc.). Guárdalo en un lugar seguro:
-                  incluye información sensible como las contraseñas cifradas de los usuarios.
-                  No incluye las fotos de los productos.
-                </p>
-              </div>
-            </div>
-            <Button className="mt-4" size="sm" onClick={handleDescargarBackup} disabled={descargando}>
-              <Download size={14} className="mr-1.5" />
-              {descargando ? 'Generando…' : 'Descargar respaldo'}
-            </Button>
-          </Card>
-        </TabsContent>
-      </Tabs>
 
       {/* Sheet crear/editar usuario */}
       <Sheet open={sheet !== null} onOpenChange={open => !open && setSheet(null)}>
@@ -565,6 +469,6 @@ export default function ConfiguracionClient({ usuarios: initial, usuarioActualId
         onConfirm={handleEliminarUsuario}
         pending={pending}
       />
-    </div>
+    </PaginaAjustes>
   );
 }
