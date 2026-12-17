@@ -250,3 +250,23 @@ html[data-color='verde']  { --tono: #0f7a4f; }
 @media (prefers-reduced-motion: reduce) {
   .palomita, .palomita path { animation: none; }
 }
+
+/* Asistente: usa el color elegido para el panel; en negro, el rosa de la marca. */
+.asistente { --acento: var(--tono, #92678e); }
+.dark .asistente { --acento: var(--tono, #d0a5cc); }
+@keyframes asistente-palabra { from { opacity: 0; filter: blur(4px); transform: translateY(3px); } }
+@keyframes asistente-brillo { from { background-position: 100% 0; } to { background-position: -100% 0; } }
+@keyframes asistente-entrada { from { opacity: 0; transform: translateY(8px); } }
+@keyframes asistente-ondas { from { transform: scale(1.04) translateX(-1%); } to { transform: scale(1.1) translateX(2%); } }
+.asistente-palabra { display: inline-block; white-space: pre-wrap; animation: asistente-palabra 380ms ease-out; }
+.asistente-entrada { animation: asistente-entrada 300ms ease-out; }
+.asistente-ondas { animation: asistente-ondas 16s ease-in-out infinite alternate; }
+.asistente-brillo {
+  color: transparent;
+  background: linear-gradient(90deg, var(--muted-foreground) 35%, color-mix(in oklab, var(--muted-foreground) 25%, var(--background)) 50%, var(--muted-foreground) 65%) 0 0 / 200% 100%;
+  background-clip: text;
+  animation: asistente-brillo 1.8s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .asistente-palabra, .asistente-entrada, .asistente-ondas, .asistente-brillo { animation: none; }
+}

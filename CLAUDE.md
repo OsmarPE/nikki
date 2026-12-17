@@ -33,6 +33,7 @@ node scripts/create-admin.mjs tu@correo.com   # create an admin user; asks for t
 ```
 
 Required env vars (see `.env`): `JWT_SECRET`, `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, `DB_NAME`.
+Optional, for the asistente: `ANTHROPIC_API_KEY` and `ASISTENTE_LIMITE_DIARIO` (questions per day, default 100, 0 turns it off).
 
 **Tests** (vitest): `tests/unit` covers pure functions; `tests/db` calls the real actions against a database.
 The DB tests drop and recreate their own database (`nikki_pruebas_automaticas`), only accept a local server and
@@ -164,6 +165,14 @@ selected, the list shows everything collected that day, without a limit, because
 
 **Ingresos del día** (Caja, Dashboard and Ventas › Hoy): counted by the date the money was collected, never by the date
 the caja was opened.
+
+**Asistente** (`/asistente`, migration 012, `api/asistente/route.ts`): AI chat, admin-only and read-only. The model never
+writes and never sends SQL: it picks one of the queries in `lib/asistente-consultas.ts` and its parameters. Build every query with
+`consulta()`, which checks the admin role. What a query returns leaves for an external provider, so never include phones, emails or
+free-text notes. Compute totals in the query, not in the model, and reuse the functions behind the screens so the numbers match.
+`lib/asistente-ia.ts` is the only file that knows the provider and model. The daily limit (`lib/asistente-uso.ts`) is
+store-wide, and if it cannot be counted no question is sent. The answer is streamed as one JSON event per line (`EventoAsistente`). Conversations are not stored. Tests replace `fetch` and
+never call the real API.
 
 **Dates**: MySQL stores UTC and the store works in Mexico time. Show dates only with the helpers in `lib/utils.ts`
 (`formatDate`, `formatTime`, `todayLocal`…), never with a bare `toLocaleDateString()` or `toISOString().slice()`.

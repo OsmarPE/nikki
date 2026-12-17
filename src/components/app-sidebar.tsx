@@ -16,6 +16,7 @@ import {
   Vault,
   Settings,
   Wallet,
+  Sparkles,
 } from 'lucide-react';
 
 import {
@@ -40,6 +41,7 @@ import type { Rol } from '@/types';
 // `accion`: permiso que pide esa pantalla si no basta con "ver".
 const NAV: { href: string; label: string; icon: React.ElementType; modulo: Modulo | null; accion?: Accion }[] = [
   { href: '/dashboard',   label: 'Dashboard',    icon: LayoutDashboard, modulo: null },
+  { href: '/asistente',   label: 'Asistente',    icon: Sparkles,        modulo: null },
   { href: '/ventas/nueva', label: 'Nueva venta',  icon: PlusCircle,     modulo: 'ventas', accion: 'crear' },
   { href: '/caja',         label: 'Caja',         icon: Vault,          modulo: 'caja' },
   { href: '/productos',   label: 'Productos',     icon: Package,        modulo: 'productos' },
