@@ -10,7 +10,7 @@ import { DataTable } from '@/components/ui/data-table';
 import { FacetedFilter } from '@/components/ui/combobox';
 import { Card } from '@/components/ui/card';
 import { Text } from '@/components/ui/text';
-import { formatCurrency, formatDate } from '@/lib/utils';
+import { formatCurrency, formatDateShort } from '@/lib/utils';
 import type { CuentaPorCobrar } from '@/actions/ventas';
 
 function buildColumns(router: ReturnType<typeof useRouter>): ColumnDef<CuentaPorCobrar>[] {
@@ -60,13 +60,13 @@ function buildColumns(router: ReturnType<typeof useRouter>): ColumnDef<CuentaPor
       accessorKey: 'ultimo_abono',
       header: 'Último abono',
       cell: ({ row }) => row.original.ultimo_abono
-        ? <span className="text-sm">{formatDate(row.original.ultimo_abono)}</span>
+        ? <span className="text-sm whitespace-nowrap">{formatDateShort(row.original.ultimo_abono)}</span>
         : <span className="text-muted-foreground italic text-sm">Sin abonos</span>,
     },
     {
       accessorKey: 'creado_at',
       header: 'Fecha de venta',
-      cell: ({ row }) => <span className="text-muted-foreground text-sm">{formatDate(row.original.creado_at)}</span>,
+      cell: ({ row }) => <span className="text-muted-foreground text-sm whitespace-nowrap">{formatDateShort(row.original.creado_at)}</span>,
     },
     {
       id: 'acciones',

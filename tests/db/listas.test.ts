@@ -1,5 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import pool from '@/lib/db';
+import { getCuentasPorCobrar } from '@/actions/ventas';
 import { getMovimientosProducto, listarMovimientos } from '@/lib/inventario-consultas';
 import { POR_PAGINA } from '@/lib/pagina';
 import { contarVentas, getMovimientosDia, listarAbonos, listarVentas } from '@/lib/ventas-consultas';
@@ -100,6 +101,14 @@ describe('abonos y día', () => {
     expect(Number(t)).toBeGreaterThan(0);
     expect(dia.reduce((s, m) => s + m.importe, 0)).toBe(Number(t));
   });
+});
+
+it('cuentas por cobrar: lo último que se cobró va primero y solo salen las que deben', async () => {
+  const cuentas = await getCuentasPorCobrar();
+  expect(cuentas).toHaveLength((await listarVentas(f({ estado: 'parcial,pendiente' }))).total);
+  expect(cuentas.some(c => !c.ultimo_abono) && cuentas.some(c => c.ultimo_abono)).toBe(true);
+  const fechas = cuentas.map(c => new Date(c.ultimo_abono ?? c.creado_at).getTime());
+  expect(fechas).toEqual([...fechas].sort((a, b) => b - a));
 });
 
 describe('movimientos de inventario', () => {

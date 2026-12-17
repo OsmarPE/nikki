@@ -861,7 +861,8 @@ export async function getCuentasPorCobrar(): Promise<CuentaPorCobrar[]> {
     WHERE v.tipo_venta = 'credito' AND v.estado = 'activa'
     GROUP BY v.id
     HAVING saldo_pendiente > 0
-    ORDER BY v.creado_at ASC
+    -- Lo último que se cobró, primero; sin abonos cuenta la fecha de la venta.
+    ORDER BY COALESCE(MAX(a.creado_at), v.creado_at) DESC, v.id DESC
   `);
   return rows.map(r => ({ ...r, dias_sin_abonar: Number(r.dias_sin_abonar) })) as CuentaPorCobrar[];
 }
