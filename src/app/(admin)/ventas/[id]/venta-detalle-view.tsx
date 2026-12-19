@@ -3,7 +3,7 @@
 import { useState, useTransition } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useForm, useWatch } from 'react-hook-form';
+import { useForm } from 'react-hook-form';
 import { toast } from 'sonner';
 import {
   ArrowLeft, FileDown, User, Store,
@@ -18,7 +18,6 @@ import { Textarea } from '@/components/ui/textarea';
 import { cn, formatCurrency, formatDateLong, formatDateShort, formatTime } from '@/lib/utils';
 import { registrarAbono, cancelarVenta } from '@/actions/ventas';
 import { CompartirNota } from '@/components/ui-custom/compartir-nota';
-import { primerNombre } from '@/lib/compartir-nota';
 import { getSesionAbierta, abrirCaja } from '@/actions/caja';
 import { nuevaClaveOperacion } from '@/lib/clave-operacion';
 import { zodResolver, abonoSchema, type AbonoFormValues } from '@/lib/validations';
@@ -64,14 +63,8 @@ function StatCard({
 // El abono se registra en la caja abierta de quien lo cobra (para que el
 // efectivo cuadre en su corte). Si no tiene caja abierta, el modal le permite
 // abrirla ahí mismo antes de capturar el abono.
-//
-// El monto empieza VACÍO: antes venía lleno con todo el saldo y un toque en
-// "Registrar abono" liquidaba la nota sin querer. Si el monto escrito cubre todo
-// el saldo (liquida la nota), se pide confirmación antes de guardar.
-type MetodoAbono = AbonoFormValues['metodo_pago'];
-
 function RegistrarAbonoModal({
-  open, onClose, ventaId, saldoPendiente, onRegistrado, cajaAbierta: cajaAbiertaInicial, clienteNombre,
+  open, onClose, ventaId, saldoPendiente, onRegistrado, cajaAbierta: cajaAbiertaInicial,
 }: {
   open: boolean;
   onClose: () => void;
@@ -79,18 +72,12 @@ function RegistrarAbonoModal({
   saldoPendiente: number;
   onRegistrado: () => void;
   cajaAbierta: boolean;
-  clienteNombre?: string | null;
 }) {
   const [pending, startTransition] = useTransition();
   const [cajaAbierta, setCajaAbierta] = useState(cajaAbiertaInicial);
   // Clave de este abono: se repite en cada reintento para no cobrarlo dos veces.
   const [clave, setClave] = useState(nuevaClaveOperacion);
   const [saldoInicial, setSaldoInicial] = useState('0');
-  // Pago que liquida la nota, esperando el "Sí, liquidar" (null = capturando el abono).
-  const [porConfirmar, setPorConfirmar] = useState<AbonoFormValues | null>(null);
-  const centavos = (n: number) => Math.round(Number(n) * 100);
-  const liquida = (monto: number) => centavos(monto) >= centavos(saldoPendiente);
-  const nombre = primerNombre(clienteNombre);
 
   function handleAbrirCaja() {
     const monto = Number(saldoInicial);
@@ -102,38 +89,18 @@ function RegistrarAbonoModal({
       setCajaAbierta(true);
     });
   }
-  const { register, handleSubmit, reset, control, formState: { errors } } = useForm<AbonoFormValues>({
+  const { register, handleSubmit, reset, formState: { errors } } = useForm<AbonoFormValues>({
     resolver: zodResolver(abonoSchema),
-    defaultValues: { monto: undefined, metodo_pago: 'efectivo' },
+    defaultValues: { monto: saldoPendiente, metodo_pago: 'efectivo' },
   });
-  const montoEscrito = Number(useWatch({ control, name: 'monto' }) || 0);
-  const vaALiquidar = montoEscrito > 0 && liquida(montoEscrito);
-
-  function cerrar() {
-    reset();
-    setPorConfirmar(null);
-    onClose();
-  }
 
   function onSubmit(data: AbonoFormValues) {
-    if (centavos(data.monto) > centavos(saldoPendiente)) {
-      toast.error(`El abono no puede ser mayor al saldo pendiente (${formatCurrency(saldoPendiente)}).`);
-      return;
-    }
-    // Un pago que cubre todo el saldo liquida la nota: primero se confirma.
-    if (liquida(data.monto)) { setPorConfirmar(data); return; }
-    guardar(data);
-  }
-
-  function guardar(data: AbonoFormValues) {
-    const liquidacion = liquida(data.monto);
     startTransition(async () => {
       try {
         const sesion = await getSesionAbierta();
         if (!sesion) {
           // La caja se cerró mientras el modal estaba abierto: volver al paso de abrirla.
           setCajaAbierta(false);
-          setPorConfirmar(null);
           toast.error('Tu caja ya no está abierta. Ábrela para registrar el abono.');
           return;
         }
@@ -149,9 +116,8 @@ function RegistrarAbonoModal({
         setClave(nuevaClaveOperacion());
         toast.success(r.yaRegistrado
           ? `El abono de ${formatCurrency(r.monto)} ya había quedado registrado; no se duplicó.`
-          : liquidacion ? 'Nota liquidada.' : 'Abono registrado.');
+          : 'Abono registrado.');
         reset();
-        setPorConfirmar(null);
         onRegistrado();
       } catch {
         toast.error('Se perdió la conexión y no sabemos si el abono se guardó. Presiona "Registrar abono" otra vez: si ya estaba, no se duplica.', { duration: 10000 });
@@ -160,10 +126,10 @@ function RegistrarAbonoModal({
   }
 
   return (
-    <Dialog open={open} onOpenChange={v => !v && cerrar()}>
+    <Dialog open={open} onOpenChange={v => !v && onClose()}>
       <DialogContent className="max-w-sm p-0 gap-0 overflow-hidden">
         <DialogHeader className="px-5 pt-5 pb-3 border-b border-border/60">
-          <DialogTitle className="text-sm font-semibold">{porConfirmar && cajaAbierta ? 'Liquidar nota' : 'Registrar abono'}</DialogTitle>
+          <DialogTitle className="text-sm font-semibold">Registrar abono</DialogTitle>
         </DialogHeader>
         {!cajaAbierta ? (
           <div className="flex flex-col">
@@ -178,39 +144,9 @@ function RegistrarAbonoModal({
                 value={saldoInicial} onChange={e => setSaldoInicial(e.target.value)} />
             </div>
             <div className="flex justify-end gap-2 px-5 pb-4 border-t border-border/60 pt-3">
-              <Button type="button" variant="ghost" onClick={cerrar}><X size={13} /> Cancelar</Button>
+              <Button type="button" variant="ghost" onClick={onClose}><X size={13} /> Cancelar</Button>
               <Button type="button" variant="default" disabled={pending} onClick={handleAbrirCaja}>
                 {pending ? 'Abriendo caja…' : 'Abrir caja y continuar'}
-              </Button>
-            </div>
-          </div>
-        ) : porConfirmar ? (
-          <div className="flex flex-col">
-            <div className="px-5 py-4 space-y-3">
-              <div className="space-y-1">
-                <p className="text-sm font-semibold">¿Liquidar la nota{nombre ? ` de ${nombre}` : ''}?</p>
-                <p className="text-sm text-muted-foreground leading-relaxed">
-                  Se registrará un pago de <b className="text-foreground">{formatCurrency(porConfirmar.monto)}</b>{' '}
-                  (todo lo que falta) y la nota quedará <b className="text-foreground">pagada por completo</b>.
-                </p>
-              </div>
-              <div className="space-y-1.5">
-                <label className="text-xs font-medium text-foreground">¿Cómo paga?</label>
-                <select
-                  value={porConfirmar.metodo_pago}
-                  onChange={e => setPorConfirmar({ ...porConfirmar, metodo_pago: e.target.value as MetodoAbono })}
-                  className="w-full h-9 px-3 text-sm rounded-lg border border-border bg-background focus:outline-none focus:ring-2 focus:ring-ring/40"
-                >
-                  <option value="efectivo">Efectivo</option>
-                  <option value="transferencia">Transferencia</option>
-                  <option value="tarjeta">Tarjeta</option>
-                </select>
-              </div>
-            </div>
-            <div className="flex justify-end gap-2 px-5 pb-4 border-t border-border/60 pt-3">
-              <Button type="button" variant="ghost" disabled={pending} onClick={() => setPorConfirmar(null)}>Volver</Button>
-              <Button type="button" variant="default" disabled={pending} onClick={() => guardar(porConfirmar)}>
-                {pending ? 'Guardando…' : 'Sí, liquidar'}
               </Button>
             </div>
           </div>
@@ -220,8 +156,8 @@ function RegistrarAbonoModal({
             <p className="text-xs text-muted-foreground">
               Saldo pendiente: <span className="font-semibold text-foreground">{formatCurrency(saldoPendiente)}</span>
             </p>
-            <FormField label="Monto del abono" type="number" step="0.01" min="0" autoFocus
-              placeholder="¿Cuánto abona?" error={errors.monto?.message} {...register('monto')} />
+            <FormField label="Monto del abono" type="number" step="0.01" autoFocus
+              error={errors.monto?.message} {...register('monto')} />
             <div className="space-y-1.5">
               <label className="text-xs font-medium text-foreground">Método de pago</label>
               <select
@@ -235,9 +171,9 @@ function RegistrarAbonoModal({
             </div>
           </div>
           <div className="flex justify-end gap-2 px-5 pb-4 border-t border-border/60 pt-3">
-            <Button type="button" variant="ghost" onClick={cerrar}><X size={13} /> Cancelar</Button>
+            <Button type="button" variant="ghost" onClick={onClose}><X size={13} /> Cancelar</Button>
             <Button type="submit" variant="default" disabled={pending}>
-              {pending ? 'Guardando…' : vaALiquidar ? `Liquidar nota (${formatCurrency(saldoPendiente)})` : 'Registrar abono'}
+              {pending ? 'Guardando…' : 'Registrar abono'}
             </Button>
           </div>
         </form>
@@ -824,7 +760,6 @@ export default function VentaDetalleView({ venta, puedeAbonar, puedeEditar, caja
         ventaId={venta.id}
         saldoPendiente={saldoPendiente}
         cajaAbierta={cajaAbierta}
-        clienteNombre={venta.cliente_nombre}
         onRegistrado={() => { setModalAbono(false); router.refresh(); }}
       />
     </div>
