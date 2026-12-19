@@ -247,11 +247,12 @@ export default function DashboardClient({
                   domain={[(min: number) => Math.min(0, min), 'auto']}
                 />
                 <Tooltip content={<ChartTooltip />} cursor={{ stroke: 'var(--border)', strokeWidth: 1 }} />
+                {/* Sin línea de contorno: solo el sombreado suave, como se veía antes del 17 dic
+                    (a la clienta no le gustó la línea oscura marcada). */}
                 <Area
                   type="monotone"
                   dataKey="ingresos"
-                  stroke="var(--primary)"
-                  strokeWidth={1.5}
+                  stroke="none"
                   fill="url(#gradIngresos)"
                   dot={data.ventas_por_dia.length <= 7
                     ? { fill: 'var(--primary)', r: 3, strokeWidth: 0 }
