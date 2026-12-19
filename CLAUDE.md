@@ -153,8 +153,10 @@ must not filter.
 screen share `/nota/<token>`, a mobile page with a PDF button, and `/nota/<token>/pdf`. These links need no
 login: `/nota/` is in the middleware's `PUBLIC_ROUTES`. The token is `<ventaId>-<HMAC(JWT_SECRET)>`, so it
 is not stored in the DB and cannot be guessed by changing the id. Every route under `/nota/` must validate
-it with `ventaIdDeToken`. `/uploads` still requires a session, so the public page loads product photos
-through `/nota/<token>/foto/<productoId>`, which only serves photos of products in that nota. The PDF is
+it with `ventaIdDeToken`. `/uploads` still requires a session, but any logged-in user can load it,
+vendedores included: the middleware lets `/uploads/` through before the module checks, because it is not a
+module route. The public page loads product photos through `/nota/<token>/foto/<productoId>`, which only
+serves photos of products in that nota. The PDF is
 built by `lib/pdf-nota.ts`, which both `/api/pdf/[id]` (with session) and the public route use.
 
 **Listas de Ventas, Abonos e Inventario**: filtered and paginated in SQL over all rows, with the filters in the URL

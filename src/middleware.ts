@@ -37,6 +37,11 @@ export async function middleware(request: NextRequest) {
     // Admin: acceso total, sin restricciones de módulo.
     if (rol === 'admin') return NextResponse.next();
 
+    // Fotos de productos (/uploads/<archivo>): las usan todas las pantallas, así que
+    // cualquier usuario con sesión puede verlas. No son un módulo; sin esta excepción a
+    // un vendedor se le redirigía cada imagen y se mostraban como "rotas".
+    if (pathname.startsWith('/uploads/')) return NextResponse.next();
+
     // Raíz (redirige server-side según rol/permisos) y la pantalla de "sin
     // permisos" siempre son accesibles para cualquier vendedor autenticado.
     if (pathname === '/' || pathname.startsWith('/sin-acceso')) {
